@@ -1,9 +1,31 @@
 import { describe, expect, test, vi } from "vitest";
 import { connectSkill, createBotDef, firstWinSkills, intentSkills, mailSkillDefs, payDef, payMerchantDef, webSkills } from "@hermit/skills";
 import { EXAMPLE_BANK } from "../src/example-bank.ts";
-import { narrowMenu, planIntents, routeIntent } from "../src/intent-hints.ts";
+import { narrowMenu, planIntents, REPLY_COMMAND_WORDS, routeIntent } from "../src/intent-hints.ts";
 
 const ids = (text: string) => narrowMenu(text, firstWinSkills).map((s) => s.id);
+
+/** The same boundary rule the port uses to decide that the user asked for a reply (#110). */
+const replyCommand = new RegExp(`(?<![\\p{L}\\p{N}])(?:${REPLY_COMMAND_WORDS})(?![\\p{L}\\p{N}])`, "iu");
+
+describe("reply command verbs (#110)", () => {
+  test.each([
+    "compose a reply to Ana Prueba saying I'm late",
+    "type a reply to Carlos Demo: on my way",
+    "send a reply to Ana Prueba saying I'm late",
+    "write an answer to Carlos Demo: on my way",
+  ])("a reply command: %s", (text) => {
+    expect(replyCommand.test(text)).toBe(true);
+  });
+
+  test.each([
+    "did Ana Prueba type a reply?",
+    "Carlos Demo is composing a reply",
+    "compose a reply for Ana Prueba",
+  ])("not a reply command: %s", (text) => {
+    expect(replyCommand.test(text)).toBe(false);
+  });
+});
 
 describe("intent hints narrow the menu, never widen it", () => {
   test.each([

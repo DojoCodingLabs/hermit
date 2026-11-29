@@ -38,13 +38,13 @@ export const LICENSES: readonly LicenseEntry[] = [
   { name: "op-sqlite", license: "MIT", url: "https://github.com/OP-Engineering/op-sqlite", packages: ["@op-engineering/op-sqlite"] },
   { name: "SQLCipher", license: "BSD-3-Clause", url: "https://github.com/sqlcipher/sqlcipher" },
   // Through Hermit's own packages (cage, core, model, payments, connectors), not the app's package.json.
-  { name: "noble-curves", license: "MIT", url: "https://github.com/paulmillr/noble-curves" },
-  { name: "noble-hashes", license: "MIT", url: "https://github.com/paulmillr/noble-hashes" },
+  { name: "noble-curves", license: "MIT", url: "https://github.com/paulmillr/noble-curves", packages: ["@noble/curves"] },
+  { name: "noble-hashes", license: "MIT", url: "https://github.com/paulmillr/noble-hashes", packages: ["@noble/hashes"] },
   // The testnet wallet's worklet (worklets/wallet/package.json), bundled apart from the app's dependencies.
-  { name: "WDK wallet for EVM", license: "Apache-2.0", url: "https://github.com/tetherto/wdk-wallet-evm" },
-  { name: "bare-crypto", license: "Apache-2.0", url: "https://github.com/holepunchto/bare-crypto" },
-  { name: "bare-node-runtime", license: "Apache-2.0", url: "https://github.com/holepunchto/bare-node-runtime" },
-  { name: "bip39", license: "ISC", url: "https://github.com/bitcoinjs/bip39" },
+  { name: "WDK wallet for EVM", license: "Apache-2.0", url: "https://github.com/tetherto/wdk-wallet-evm", packages: ["@tetherto/wdk-wallet-evm"] },
+  { name: "bare-crypto", license: "Apache-2.0", url: "https://github.com/holepunchto/bare-crypto", packages: ["bare-crypto"] },
+  { name: "bare-node-runtime", license: "Apache-2.0", url: "https://github.com/holepunchto/bare-node-runtime", packages: ["bare-node-runtime"] },
+  { name: "bip39", license: "ISC", url: "https://github.com/bitcoinjs/bip39", packages: ["bip39"] },
 ];
 
 export function covers(entry: LicenseEntry, dependency: string): boolean {

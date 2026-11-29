@@ -4,10 +4,42 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { LICENSES, covers } from "./licenses.ts";
 
-const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { dependencies: Record<string, string> };
-const shipped = Object.keys(pkg.dependencies).filter((name) => !name.startsWith("@hermit/"));
+const readDeps = (url: URL): string[] => {
+  const parsed = JSON.parse(readFileSync(url, "utf8")) as { dependencies?: Record<string, string> };
+  return Object.keys(parsed.dependencies ?? {});
+};
 
-test("every dependency the app ships is credited on HM-SET-08 (US-SET-10)", () => {
+function shippedDependencies(): string[] {
+  const thirdParty = new Set<string>();
+  const seenWorkspace = new Set<string>();
+  const queue = readDeps(new URL("../package.json", import.meta.url));
+
+  while (queue.length > 0) {
+    const dep = queue.shift()!;
+    if (!dep.startsWith("@hermit/")) {
+      thirdParty.add(dep);
+      continue;
+    }
+    if (seenWorkspace.has(dep)) continue;
+    seenWorkspace.add(dep);
+    const pkgName = dep.slice("@hermit/".length);
+    for (const child of readDeps(new URL(`../../../packages/${pkgName}/package.json`, import.meta.url))) {
+      queue.push(child);
+    }
+  }
+
+  for (const dep of readDeps(new URL("../worklets/wallet/package.json", import.meta.url))) {
+    if (!dep.startsWith("@hermit/")) thirdParty.add(dep);
+  }
+  return [...thirdParty].sort();
+}
+
+const shipped = shippedDependencies();
+
+test("every dependency the app, its @hermit/* packages, and the wallet worklet ship is credited on HM-SET-08 (US-SET-10)", () => {
+  for (const expected of ["@noble/curves", "@noble/hashes", "@tetherto/wdk-wallet-evm", "bare-crypto", "bare-node-runtime", "bip39"]) {
+    assert.ok(shipped.includes(expected), `expected ${expected} in shipped dependencies`);
+  }
   const missing = shipped.filter((name) => !LICENSES.some((entry) => covers(entry, name)));
   assert.deepEqual(missing, [], `add these to LICENSES in licenses.ts: ${missing.join(", ")}`);
 });

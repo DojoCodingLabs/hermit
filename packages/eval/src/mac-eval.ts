@@ -1,5 +1,5 @@
 // Desktop harness eval: same cases, same GGUF, same harness code as the phone, on llama-server.
-// Usage: node --experimental-strip-types src/mac-eval.ts <profile-id> [--url http://localhost:8090] [--out file.jsonl]
+// Usage: node src/mac-eval.ts <profile-id> [--url http://localhost:8090] [--out file.jsonl]
 import { writeFileSync } from "node:fs";
 import { describeNowForModel } from "@hermit/core";
 import { createModelPort, profileById } from "@hermit/model";

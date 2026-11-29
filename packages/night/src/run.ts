@@ -172,8 +172,11 @@ type JobOutcome =
   | { status: "paused"; reason: PauseReason };
 
 class Paused extends Error {
-  constructor(readonly reason: PauseReason) {
+  readonly reason: PauseReason;
+
+  constructor(reason: PauseReason) {
     super(reason);
+    this.reason = reason;
   }
 }
 

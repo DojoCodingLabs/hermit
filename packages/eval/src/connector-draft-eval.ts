@@ -1,6 +1,6 @@
 // SL-52 spike: BotPsy drafts connector specs from API doc excerpts on the Mac lab's llama-server (the phone's
 // GGUF). Code assembles, validates and scores; findings in docs/research/connector-draft-spike.md.
-// Usage: node --experimental-transform-types --no-warnings src/connector-draft-eval.ts [--mode owned|raw]
+// Usage: node --no-warnings src/connector-draft-eval.ts [--mode owned|raw]
 //          [--harness v0|v1] [--think N] [--set dev|holdout] [--seeds 7,8,9] [--only id] [--url http://localhost:8090] [--out file.jsonl]
 import { writeFileSync } from "node:fs";
 import { llamaServerEngine, type Trace } from "./llama-engine.ts";

@@ -21,8 +21,11 @@ export interface Note { id: number; fact: string; tainted: boolean; createdAt: n
 export interface RememberOptions { tainted: boolean; kinds: readonly ReadKind[]; now?: number }
 
 export class MemoryError extends Error {
-  constructor(readonly code: "too_long" | "empty" | "no_provenance" | "too_broad", message: string) {
+  readonly code: "too_long" | "empty" | "no_provenance" | "too_broad";
+
+  constructor(code: "too_long" | "empty" | "no_provenance" | "too_broad", message: string) {
     super(message);
+    this.code = code;
   }
 }
 

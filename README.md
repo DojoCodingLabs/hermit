@@ -257,7 +257,7 @@ Hermit is **pre-alpha.** It works, it has rough edges, and it has been tuned on 
 
 ## Build it yourself
 
-**You need:** Node.js 24, from 24.9 (`.nvmrc` picks it), and pnpm through Corepack. Node 25 and later don't include Corepack, and Node 26 can't run the eval lab yet. That's enough for the packages, the tests and the eval lab. The Android app also needs JDK 17, the Android SDK (platform 37, build-tools 37.0.0, CMake 3.22.1), NDK 29.0.14206865, about 15 GB of free disk and a real arm64 phone, because QVAC doesn't run inference on emulators.
+**You need:** Node.js 24, from 24.9 (`.nvmrc` picks it), and pnpm through Corepack. Node 25 and later don't include Corepack. That's enough for the packages, the tests and the eval lab. The Android app also needs JDK 17, the Android SDK (platform 37, build-tools 37.0.0, CMake 3.22.1), NDK 29.0.14206865, about 15 GB of free disk and a real arm64 phone, because QVAC doesn't run inference on emulators.
 
 ```sh
 git clone https://github.com/DojoCodingLabs/hermit.git
@@ -289,7 +289,7 @@ On first run the app downloads the model once (about 530 MB, on Wi-Fi) and check
 llama-server -m botpsy-0.8b-q4_k_m-imat.gguf --jinja -c 8192 --port 8090 \
   -np 1 -t 6 --no-webui --cache-ram 0
 cd packages/eval    # in a second terminal
-node --experimental-transform-types --no-warnings src/mac-eval.ts \
+node --no-warnings src/mac-eval.ts \
   botpsy-q4-native-think256 --set va
 ```
 

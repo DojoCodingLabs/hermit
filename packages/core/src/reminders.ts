@@ -25,12 +25,15 @@ const TRANSITIONS: Record<ReminderState, readonly ReminderState[]> = {
 };
 
 export class ReminderError extends Error {
+  readonly code: "in_past" | "too_far" | "bad_time" | "empty" | "not_found" | "bad_transition";
+
   constructor(
-    readonly code: "in_past" | "too_far" | "bad_time" | "empty" | "not_found" | "bad_transition",
+    code: "in_past" | "too_far" | "bad_time" | "empty" | "not_found" | "bad_transition",
     message: string,
   ) {
     super(message);
     this.name = "ReminderError";
+    this.code = code;
   }
 }
 

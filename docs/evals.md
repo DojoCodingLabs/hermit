@@ -104,7 +104,7 @@ llama-server -m botpsy-0.8b-q4_k_m-imat.gguf --jinja -c 8192 --port 8090 \
 
 ```sh
 cd packages/eval
-node --experimental-transform-types --no-warnings src/mac-eval.ts botpsy-q4-native-think256
+node --no-warnings src/mac-eval.ts botpsy-q4-native-think256
 ```
 
 That runs the core 40 with the shipped profile. The last line prints the score, the Spanish and English split, the median time per case and the score by family.
@@ -124,7 +124,7 @@ Profiles you can pass as the first argument include `botpsy-q4-native-think256` 
 **5. Run the trajectories.**
 
 ```sh
-HERMIT_SEED=1 node --experimental-transform-types --no-warnings src/trajectory-eval.ts botpsy-q4-native-think256
+HERMIT_SEED=1 node --no-warnings src/trajectory-eval.ts botpsy-q4-native-think256
 ```
 
 Repeat with other seeds (`HERMIT_SEED=2`, `3`, `4`) and add the results. `--only <scenario-id>` runs one scenario, and `--out file.jsonl` keeps the transcripts.

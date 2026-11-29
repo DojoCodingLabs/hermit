@@ -1,6 +1,6 @@
 // Multi-bot eval (spec 6.4.1): every permission mode's decisions over the tier table, attended and alone, clean and tainted.
 // No model: `decide()` against an oracle written from the spec's table. Usage:
-//   node --experimental-transform-types --no-warnings src/mode-table.ts [--write]   (--write puts the table in the README)
+//   node --no-warnings src/mode-table.ts [--write]   (--write puts the table in the README)
 import { readFileSync, writeFileSync } from "node:fs";
 import { argsHash, PERMISSION_MODES, SKILL_GROUPS, skillId, tierOf } from "@hermit/core";
 import type { PermissionMode, ReadKind, Risk, RiskTier, SessionState, SkillGroup, TaintSource, ToolCall } from "@hermit/core";

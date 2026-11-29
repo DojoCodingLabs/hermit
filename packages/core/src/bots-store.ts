@@ -10,9 +10,12 @@ import { quoteSafe } from "./quote.ts";
 export type BotErrorCode = "not_found" | "primary" | "too_many_bots" | "too_many_pins" | "name_empty" | "name_too_long" | "role_too_long" | "bad_site";
 
 export class BotError extends Error {
-  constructor(readonly code: BotErrorCode, message: string) {
+  readonly code: BotErrorCode;
+
+  constructor(code: BotErrorCode, message: string) {
     super(message);
     this.name = "BotError";
+    this.code = code;
   }
 }
 

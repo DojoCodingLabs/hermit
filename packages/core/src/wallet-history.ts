@@ -201,9 +201,12 @@ export const READ_METHODS = ["eth_blockNumber", "eth_getLogs", "eth_getBlockByNu
 export type ReadMethod = (typeof READ_METHODS)[number];
 
 export class RpcError extends Error {
-  constructor(readonly code: string) {
+  readonly code: string;
+
+  constructor(code: string) {
     super(`The RPC could not answer (${code}).`);
     this.name = "RpcError";
+    this.code = code;
   }
 }
 

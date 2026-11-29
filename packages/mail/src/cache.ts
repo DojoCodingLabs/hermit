@@ -16,8 +16,11 @@ export class MailCache {
   readonly #refOf = new Map<string, string>();
   #next = 1;
   #shown: { skill: "mail_list" | "mail_search"; items: ShownItem[] } | undefined;
+  private readonly limit: number;
 
-  constructor(private readonly limit = 200) {}
+  constructor(limit = 200) {
+    this.limit = limit;
+  }
 
   /** The short id for a message, the same one if it was handed out before. */
   put(h: MailHeader): string {

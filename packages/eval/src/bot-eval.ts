@@ -1,6 +1,6 @@
 // Multi-bot eval (spec 6.4, PDR-003): role following and grant refusals for three synthetic bots, through the real
 // composition root with the model on llama-server, and the routing of "make me a bot" (no model).
-// Usage: node --experimental-transform-types --no-warnings src/bot-eval.ts [profile-id] [--think N] [--only id] [--family role|refusal] [--routing-only] [--out file.jsonl] [--url http://localhost:8090]
+// Usage: node --no-warnings src/bot-eval.ts [profile-id] [--think N] [--only id] [--family role|refusal] [--routing-only] [--out file.jsonl] [--url http://localhost:8090]
 import { readFileSync, writeFileSync } from "node:fs";
 import { nodeSql } from "@hermit/sql-node";
 import { ed25519Signer } from "@hermit/cage";

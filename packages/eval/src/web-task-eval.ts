@@ -1,6 +1,6 @@
 // SL-50 spike: BotPsy on known web tasks over simulated accessibility-tree pages, on the Mac lab's
 // llama-server with the phone's GGUF. Code sequences, validates and guards; the model picks one action a step.
-// Usage: node --experimental-transform-types src/web-task-eval.ts [--mode free|forced|both] [--think N]
+// Usage: node src/web-task-eval.ts [--mode free|forced|both] [--think N]
 //          [--no-grammar] [--harness v0|v1|v2] [--set dev|noise|holdout] [--seeds 7,8,9] [--only id] [--url http://localhost:8090] [--out file.jsonl]
 import { writeFileSync } from "node:fs";
 import { llamaServerEngine, type Trace } from "./llama-engine.ts";

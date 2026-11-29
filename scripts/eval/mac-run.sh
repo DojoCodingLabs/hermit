@@ -8,5 +8,5 @@ out=$1; shift
 mkdir -p /tmp/hermit-eval
 cd "$root/packages/eval"
 start=$(date +%s)
-${HERMIT_HEAVY:-} nice -n 10 node --experimental-transform-types --no-warnings src/mac-eval.ts ${PROFILE:-botpsy-q4-native-think256} "$@" --out /tmp/hermit-eval/$out.jsonl 2>&1 | grep -v "^pass\|^FAIL" | tail -5
+${HERMIT_HEAVY:-} nice -n 10 node --no-warnings src/mac-eval.ts ${PROFILE:-botpsy-q4-native-think256} "$@" --out /tmp/hermit-eval/$out.jsonl 2>&1 | grep -v "^pass\|^FAIL" | tail -5
 echo "  ($out, $(( $(date +%s)-start ))s)"

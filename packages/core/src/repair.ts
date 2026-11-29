@@ -4,8 +4,11 @@ import type { JsonSchema } from "./types.ts";
 // Each repair is recorded so the audit and the eval can see what was fixed.
 
 export class RepairError extends Error {
-  constructor(readonly code: "bad_json", message: string) {
+  readonly code: "bad_json";
+
+  constructor(code: "bad_json", message: string) {
     super(`${code}: ${message}`);
+    this.code = code;
   }
 }
 

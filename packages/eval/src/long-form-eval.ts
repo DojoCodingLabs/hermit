@@ -2,7 +2,7 @@
 // file and harness as the phone; only speed differs). Self-contained, so the same file measures master's snapshot (the
 // "before") and this branch: it streams from llama-server itself, so time to first token is what a person would see.
 //
-// Usage: node --experimental-transform-types --no-warnings src/long-form-eval.ts <config> [--out file.jsonl]
+// Usage: node --no-warnings src/long-form-eval.ts <config> [--out file.jsonl]
 //   config: before (master as shipped), long (the shipped long cap), normal (the normal cap: a hot phone, Seguir until
 //   done), long-think (the long cap with thinking 256), detect (the blind detection set, no model).
 import { writeFileSync } from "node:fs";

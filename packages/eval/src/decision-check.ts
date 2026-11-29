@@ -1,6 +1,6 @@
 // Decision-model spike (docs/research/decision-models.md): can a letter-choice "decision" prompt pick the skill
 // on the cases the phrase router misses? Same prompt for any llama-server model (BotPsy control, Intern-Decision).
-// Usage: node --experimental-transform-types src/decision-check.ts <url> [--decision-token 248077] [--sets va,holdout]
+// Usage: node src/decision-check.ts <url> [--decision-token 248077] [--sets va,holdout]
 import { routeIntent } from "../../model/src/intent-hints.ts";
 import { firstWinSkills } from "../../skills/src/catalog.ts";
 import type { EvalCase } from "./cases.ts";

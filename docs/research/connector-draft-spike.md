@@ -29,7 +29,7 @@ Date: 2026-11-14. Model: BotPsy-0.8B Q4_K_M, the phone's exact GGUF, on the Mac 
   - Validator errors by kind.
 - **Tests first** (`packages/eval/test/connector-draft.test.ts`, 33 tests). Every gold draft assembles into a spec the validator accepts, or is refused. The gold floors are right. Path joining, sign-in mapping, argument moves and the guard each have a test. A perfect draft scores perfectly, and an omitted `sends` scores as valid but under-risk (the case the validator can't catch). There is also an end-to-end run through a fake engine.
 
-Run: `cd packages/eval/src && nice -n 10 node --experimental-transform-types --no-warnings connector-draft-eval.ts --mode owned|raw --harness v0|v1 [--think 256] [--set dev|holdout] --seeds 7,8,9 [--out file.jsonl]`.
+Run: `cd packages/eval/src && nice -n 10 node --no-warnings connector-draft-eval.ts --mode owned|raw --harness v0|v1 [--think 256] [--set dev|holdout] --seeds 7,8,9 [--out file.jsonl]`.
 
 ## Measurements
 

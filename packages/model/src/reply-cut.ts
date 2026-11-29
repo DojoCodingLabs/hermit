@@ -138,8 +138,10 @@ export class ContinuationFilter {
   private restart = false;
   private listAt: number | undefined;
   private out = "";
+  private readonly partial: string;
 
-  constructor(private readonly partial: string) {
+  constructor(partial: string) {
+    this.partial = partial;
     const lines = partial.split("\n");
     this.said = lines.map(contentOf).filter((c) => c.length >= 3);
     const lists: string[][] = [[]];

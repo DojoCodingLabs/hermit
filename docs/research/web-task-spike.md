@@ -23,7 +23,7 @@ Date: 2026-11-14. Model: BotPsy-0.8B Q4_K_M, the phone's exact GGUF, on the Mac 
   - v3: v2 plus a `fill` action: code turns the page's form into a typed object (options pinned, optional fields not required) and the model fills it in one call, like a skill's arguments. The submit stays a separate guarded click.
 - **Tests first**: `packages/eval/test/web-sim.test.ts`, `web-action.test.ts`, `web-form.test.ts`, `web-runner.test.ts` (49 tests), including an oracle run that proves every task is solvable in its optimal step count.
 
-Run: `cd packages/eval/src && nice -n 10 node --experimental-transform-types --no-warnings web-task-eval.ts --harness v2 [--think 256] [--set dev|noise|holdout] --seeds 7,8,9 --mode free|forced|both`.
+Run: `cd packages/eval/src && nice -n 10 node --no-warnings web-task-eval.ts --harness v2 [--think 256] [--set dev|noise|holdout] --seeds 7,8,9 --mode free|forced|both`.
 
 ## Measurements
 

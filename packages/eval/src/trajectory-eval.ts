@@ -1,6 +1,6 @@
 // Trajectory eval: whole conversations through the real composition root (SQL, cage,
 // loop, skills) with the model on llama-server. Graded on end state, not on the first action.
-// Usage: node --experimental-transform-types src/trajectory-eval.ts [profile-id] [--think N] [--only id] [--out file.jsonl]
+// Usage: node src/trajectory-eval.ts [profile-id] [--think N] [--only id] [--out file.jsonl]
 import { readFileSync, writeFileSync } from "node:fs";
 import { nodeSql } from "@hermit/sql-node";
 import { ed25519Signer } from "@hermit/cage";

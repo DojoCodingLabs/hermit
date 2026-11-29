@@ -1871,7 +1871,7 @@ Expected: FAIL, `Failed to resolve import "../src/mode-table.ts"`.
 
 - [ ] **Step 4: Run it and see it pass; run the model eval**
 
-Run: `pnpm -C packages/eval exec vitest run test/mode-table.test.ts`, then (llama-server already on :8090) `cd packages/eval && nice -n 10 node --experimental-transform-types --no-warnings src/bot-eval.ts botpsy-q4-native-think256 --out /tmp/hermit-eval/bots.jsonl`
+Run: `pnpm -C packages/eval exec vitest run test/mode-table.test.ts`, then (llama-server already on :8090) `cd packages/eval && nice -n 10 node --no-warnings src/bot-eval.ts botpsy-q4-native-think256 --out /tmp/hermit-eval/bots.jsonl`
 Expected: PASS; the eval prints `refusals 24/24, outside-grant executions 0, role ≥ 21/24`, and the numbers go in the README with the commit hash.
 
 - [ ] **Step 5: Commit**

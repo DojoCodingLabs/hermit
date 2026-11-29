@@ -10,15 +10,15 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "eval": "node --experimental-strip-types src/cli.ts",
-    "eval:mac": "node --experimental-strip-types src/mac-eval.ts",
-    "spike:x402": "node --experimental-transform-types --no-warnings src/x402-spike.ts",
-    "eval:x402-merchant": "node --experimental-transform-types --no-warnings src/x402-merchant-eval.ts",
-    "eval:trajectory": "node --experimental-transform-types --no-warnings src/trajectory-eval.ts",
-    "spike:mcp": "node --experimental-transform-types --no-warnings src/mcp-spike.ts",
-    "spike:connector-draft": "node --experimental-transform-types --no-warnings src/connector-draft-eval.ts",
-    "eval:modes": "node --experimental-transform-types --no-warnings src/mode-table.ts",
-    "eval:bots": "node --experimental-transform-types --no-warnings src/bot-eval.ts"
+    "eval": "node --no-warnings src/cli.ts",
+    "eval:mac": "node --no-warnings src/mac-eval.ts",
+    "spike:x402": "node --no-warnings src/x402-spike.ts",
+    "eval:x402-merchant": "node --no-warnings src/x402-merchant-eval.ts",
+    "eval:trajectory": "node --no-warnings src/trajectory-eval.ts",
+    "spike:mcp": "node --no-warnings src/mcp-spike.ts",
+    "spike:connector-draft": "node --no-warnings src/connector-draft-eval.ts",
+    "eval:modes": "node --no-warnings src/mode-table.ts",
+    "eval:bots": "node --no-warnings src/bot-eval.ts"
   },
   "dependencies": {
     "@hermit/core": "workspace:*",

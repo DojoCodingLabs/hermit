@@ -10,12 +10,15 @@ export interface Money {
 }
 
 export class MoneyError extends Error {
+  readonly code: "mismatch" | "negative" | "precision" | "unknown_asset";
+
   constructor(
-    readonly code: "mismatch" | "negative" | "precision" | "unknown_asset",
+    code: "mismatch" | "negative" | "precision" | "unknown_asset",
     message: string,
   ) {
     super(message);
     this.name = "MoneyError";
+    this.code = code;
   }
 }
 

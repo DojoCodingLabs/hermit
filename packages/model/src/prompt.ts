@@ -462,6 +462,7 @@ export function userLanguage(text: string): string | undefined {
   const esHits = (prose.match(ES_WORDS_RE)?.length ?? 0) + (ES_ACCENTS_RE.test(prose) ? 1 : 0);
   const enHits = prose.match(EN_WORDS_RE)?.length ?? 0;
   if (esHits === 0 && enHits === 0) {
+    // "a" is also a Spanish preposition, so only count it for English when no other word matched.
     return /(?<![\p{L}])a(?![\p{L}])/iu.test(prose) ? "English" : undefined;
   }
   return esHits >= enHits ? "Spanish (Latin America)" : "English";

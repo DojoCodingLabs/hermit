@@ -10,3 +10,29 @@ test("short everyday phrases are detected in both languages", () => {
   }
   expect(userLanguage("ok")).toBeUndefined();
 });
+
+test("URLs do not decide language and common English/Spanish requests are detected outside links", () => {
+  for (const t of [
+    "read https://recipes.example/soup and summarize it",
+    "summarize https://recipes.example/soup for me",
+    "check www.recipes.example/soup please",
+    "open https://site.example/hola/café",
+    "resume my music",
+  ]) {
+    expect(userLanguage(t), t).toBe("English");
+  }
+  for (const t of [
+    "léeme https://noticias.example/hoy",
+    "resume esta página: https://recetas.example/sopa",
+    "resume esta pagina: https://recetas.example/sopa",
+    "lee https://site.example/read-and-summarize",
+  ]) {
+    expect(userLanguage(t), t).toBe("Spanish (Latin America)");
+  }
+  for (const t of [
+    "https://recipes.example/soup",
+    "www.recipes.example/noticias",
+  ]) {
+    expect(userLanguage(t), t).toBeUndefined();
+  }
+});

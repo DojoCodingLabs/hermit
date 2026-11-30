@@ -1,5 +1,8 @@
 // Preview only: stands in for apps/mobile/src/adapters/* (native modules, Keystore, QVAC, the phone's settings).
 // Every function answers with what a healthy Galaxy S26 on Wi-Fi would report; nothing reaches a device.
+import type { StopSignal } from "@hermit/core";
+import { LAB_CLOCK, type LabEngine, type LabPorts, type PhoneFacts } from "@hermit/eval";
+import { initialPlan, PROFILES, profileForPlan, type HardwareFacts } from "@hermit/model";
 import { permissionRow, remindersRow } from "@hermit/runtime";
 import { scene } from "../scene";
 
@@ -155,3 +158,92 @@ export const copyLogValue = ok(true);
 export const walletBundleAvailable = () => false;
 export const appVersion = () => "0.1.0-preview.1";
 export const startWalletWorklet = () => ({});
+
+// Device lab (HM-SET-10): a made-up phone, named after the Examplecorp EX-1000 of
+// scripts/devices/fixtures/good-report.json (its plan comes from initialPlan, so it differs from that fixture's).
+// The engine answers at once, so a finished run can be shot; scene.variant "running" keeps one call open for the
+// shot of a run in progress, and "battery" turns battery saver on. The clock starts at LAB_CLOCK and steps a set
+// amount on each read, so the report's date and times are the same on every run.
+const labHardware: HardwareFacts = {
+  platform: "android",
+  model: "EX-1000",
+  soc: "XC9000",
+  totalRamBytes: 7.5 * 1024 ** 3,
+  isLowRamDevice: false,
+  clusters: [
+    { cpus: [0, 1, 2, 3], maxFreqKHz: 2_000_000 },
+    { cpus: [4, 5, 6], maxFreqKHz: 2_600_000 },
+    { cpus: [7], maxFreqKHz: 3_100_000 },
+  ],
+  logicalCores: 8,
+  allowedCpus: [0, 1, 2, 3, 4, 5, 6, 7],
+  cpuFeatures: { dotprod: true, i8mm: true, sve2: false, sme2: false },
+};
+const labFacts: PhoneFacts = {
+  manufacturer: "Examplecorp",
+  model: "EX-1000",
+  socManufacturer: "Examplechip",
+  socModel: "XC9000",
+  totalRamBytes: labHardware.totalRamBytes,
+  lowRam: false,
+  androidRelease: "15",
+  apiLevel: 35,
+  abis: ["arm64-v8a"],
+  logicalCores: labHardware.logicalCores,
+  clusters: labHardware.clusters,
+  cpuFeatures: labHardware.cpuFeatures,
+  allowedCpus: labHardware.allowedCpus,
+  cpuset: "0-7",
+  batterySaver: scene.variant === "battery",
+};
+
+export const inTurn = () => false;
+export const batterySaverOn = () => scene.variant === "battery";
+export const copyReport = ok(undefined);
+export const keepScreenOn = ok(undefined);
+export const openReportForm = ok(undefined);
+export const shareReport = ok(undefined);
+
+export async function labSetup() {
+  const plan = initialPlan(labHardware);
+  return { profile: profileForPlan(PROFILES[0]!, plan), plan, allowedCores: labHardware.allowedCpus.length, facts: labFacts };
+}
+
+/** Waits `ms`, ending early when `signal` fires: the same contract as the phone's port, so the lab's caps really wait. */
+const waitFor = (ms: number, signal: StopSignal) =>
+  new Promise<void>((resolve) => {
+    if (signal.aborted) return resolve();
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener("abort", done, { once: true });
+  });
+
+const labEngine = (): LabEngine => ({
+  complete: async (req) => {
+    const { signal } = req;
+    if (scene.variant === "running") {
+      await new Promise<never>((_, reject) => signal?.addEventListener("abort", () => reject(new Error("stopped")), { once: true }));
+    }
+    for (let i = 0; i < 3; i++) req.onToken?.("…");
+    await (signal ? waitFor(40, signal) : new Promise<void>((resolve) => setTimeout(resolve, 40)));
+    return { text: "Listo.", toolCalls: [], stats: { tokensPerSecond: 42 } };
+  },
+  close: async () => {},
+});
+
+/** How far the made-up clock moves on each read. */
+const LAB_STEP_MS = 250;
+
+export function labPorts(_profile: unknown): LabPorts {
+  let clock = LAB_CLOCK.now;
+  return {
+    load: async () => labEngine(),
+    thermal: () => 0,
+    sleep: waitFor,
+    now: () => (clock += LAB_STEP_MS),
+  };
+}

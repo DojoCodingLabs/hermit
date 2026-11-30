@@ -148,6 +148,15 @@ export const shots = [
   core({ id: "HM-WEB-02", name: "Web task, the plan", route: "browser", variant: "plan", params: { recipe: "farmacia" }, mockup: "web-plan" }),
   core({ id: "HM-WEB-02", name: "Web task, running", route: "browser", variant: "running", params: { recipe: "farmacia" }, act: startTask }),
   core({ id: "HM-SET-01", name: "Settings", route: "settings", mockup: "settings-root" }),
+  core({ id: "HM-SET-10", name: "HM-SET-10 Device lab, ready", route: "device-lab", file: "device-lab-ready" }),
+  core({ id: "HM-SET-10", name: "HM-SET-10 Device lab, battery saver on", route: "device-lab", variant: "battery", file: "device-lab-battery" }),
+  core({ id: "HM-SET-10", name: "HM-SET-10 Device lab, no model yet", route: "device-lab", variant: "fresh", file: "device-lab-no-model" }),
+  core({ id: "HM-SET-10", name: "HM-SET-10 Device lab, a run in progress", route: "device-lab", variant: "running", file: "device-lab-running", act: tap(/^(Empezar la prueba|Start the lab)$/) }),
+  core({ id: "HM-SET-10", name: "HM-SET-10 Device lab, the finished report", route: "device-lab", file: "device-lab-report", act: async (page) => {
+    await tap(/^(Empezar la prueba|Start the lab)$/)(page);
+    await page.getByText(/^(Tu informe|Your report)$/).first().waitFor({ timeout: 30000 });
+    await page.waitForTimeout(500);
+  } }),
   core({ id: "HM-SET-09", name: "What Hermit can use (Q147)", route: "use", mockup: "settings-use" }),
   core({ id: "HM-VAULT-01", name: "Vault, unlocked", route: "vault" }),
   core({ id: "HM-SET-02", name: "Privacy", route: "privacy", mockup: "settings-privacy" }),

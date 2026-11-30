@@ -13,6 +13,7 @@ import S_calendar from "../../src/app/calendar";
 import S_chat from "../../src/app/chat";
 import S_connect from "../../src/app/connect";
 import S_delete from "../../src/app/delete";
+import S_device_lab from "../../src/app/device-lab";
 import S_download from "../../src/app/download";
 import S_eval from "../../src/app/eval";
 import S_fill from "../../src/app/fill";
@@ -67,6 +68,7 @@ export const routes = {
   "chat": S_chat,
   "connect": S_connect,
   "delete": S_delete,
+  "device-lab": S_device_lab,
   "download": S_download,
   "eval": S_eval,
   "fill": S_fill,

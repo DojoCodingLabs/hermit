@@ -34,7 +34,9 @@ enum ApprovalText {
     let payTitle: String
     let passwordTitle: String
     let enrollTitle: String
-    let enrollDescription: String
+    /** The enrollment line, around the biometric's name (Face ID, Touch ID, or both). */
+    let enrollDescription: (String) -> String
+    let faceOrTouchId: String
     let cancel: String
     let amount: String
     let to: String
@@ -49,7 +51,8 @@ enum ApprovalText {
     payTitle: "Approve this payment",
     passwordTitle: "Approve using this password",
     enrollTitle: "Set up your approval key",
-    enrollDescription: "Payments and passwords will need your fingerprint, every time.",
+    enrollDescription: { "Payments and passwords will need your \($0), every time." },
+    faceOrTouchId: "Face ID or Touch ID",
     cancel: "Cancel",
     amount: "Amount",
     to: "To",
@@ -64,7 +67,8 @@ enum ApprovalText {
     payTitle: "Aprueba este pago",
     passwordTitle: "Aprueba usar esta contraseña",
     enrollTitle: "Configura tu clave de aprobación",
-    enrollDescription: "Los pagos y las contraseñas pedirán tu huella, cada vez.",
+    enrollDescription: { "Los pagos y las contraseñas pedirán tu \($0), cada vez." },
+    faceOrTouchId: "Face ID o Touch ID",
     cancel: "Cancelar",
     amount: "Monto",
     to: "Para",
@@ -77,6 +81,26 @@ enum ApprovalText {
 
   /** Only the two locales Hermit ships; anything else is English. */
   static func strings(_ locale: String) -> Strings { locale == "es-419" ? es419 : en }
+
+  /**
+   The biometric an iPhone has, named as the app's copy names it (common.biometric.*, biometric-name.ts): Face ID,
+   Touch ID, or both names when the phone doesn't say. An iPhone never says fingerprint.
+   */
+  enum Biometric {
+    case faceId
+    case touchId
+    case faceOrTouchId
+  }
+
+  /** The enrollment prompt's line, naming this iPhone's biometric. */
+  static func enrollDescription(_ locale: String, _ biometric: Biometric) -> String {
+    let s = strings(locale)
+    switch biometric {
+    case .faceId: return s.enrollDescription("Face ID")
+    case .touchId: return s.enrollDescription("Touch ID")
+    case .faceOrTouchId: return s.enrollDescription(s.faceOrTouchId)
+    }
+  }
 
   /** The payload of an approval message, or nil when it isn't one (wrong domain, not JSON, not USD₮). */
   static func parse(_ message: String) -> Approval? {

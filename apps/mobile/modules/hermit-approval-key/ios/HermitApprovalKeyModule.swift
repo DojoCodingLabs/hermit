@@ -54,6 +54,18 @@ public class HermitApprovalKeyModule: Module {
     return .none
   }
 
+  /** Which biometric this iPhone has, for the prompt's words (biometryType is set once canEvaluatePolicy has run). */
+  private func biometricName() -> ApprovalText.Biometric {
+    let context = LAContext()
+    defer { context.invalidate() }
+    _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
+    switch context.biometryType {
+    case .faceID: return .faceId
+    case .touchID: return .touchId
+    default: return .faceOrTouchId
+    }
+  }
+
   private func biometryQuery() -> [String: Any] {
     [
       kSecClass as String: kSecClassGenericPassword,
@@ -277,7 +289,8 @@ public class HermitApprovalKeyModule: Module {
           let key = try self.generate()
           guard let pub = self.publicKey(key) else { throw Failure(code: "failed", message: "No public key.") }
           let s = ApprovalText.strings(locale)
-          let signature = try self.signOnce(message, reason: "\(s.enrollTitle)\n\(s.enrollDescription)", cancel: s.cancel)
+          let line = ApprovalText.enrollDescription(locale, self.biometricName())
+          let signature = try self.signOnce(message, reason: "\(s.enrollTitle)\n\(line)", cancel: s.cancel)
           guard self.recordBiometry(set) else { throw Failure(code: "failed", message: "The biometric set wasn't recorded.") }
           return ["publicKey": pub, "level": Self.level, "signature": signature]
         } catch {

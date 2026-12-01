@@ -85,6 +85,9 @@ jobs:
       - name: Approval prompt text from the signed payload on the JVM
         working-directory: apps/mobile/android
         run: ./gradlew :hermit-approval-key:testDebugUnitTest --no-daemon
+      - name: Allowed cores from Cpus_allowed_list on the JVM
+        working-directory: apps/mobile/android
+        run: ./gradlew :hermit-notifications:testDebugUnitTest --no-daemon
       # The verdict is the build and the JVM tests above. The APK is a convenience for trying the change on a phone,
       # so a failed upload doesn't fail the job.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

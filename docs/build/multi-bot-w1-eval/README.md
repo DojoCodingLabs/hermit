@@ -2,11 +2,14 @@
 
 What the lab measures for bots, with the phone's GGUF (BotPsy-0.8B Q4_K_M, sha 482db2df, `llama-server -c 8192 -np 1 -t 4 --cache-ram 0`, shipped profile `botpsy-q4-native-think256`). Three evals; none of them were tuned on their own cases (cases are written first; a failure is fixed in code, never by editing a case).
 
+For the model-based eval, start `llama-server` on port 8090
+with the pinned model described in [The Mac lab](../../evals.md#the-mac-lab).
+
 | Eval | Command (from `packages/eval`) | Model | Bar |
 | :---- | :---- | :---- | :---- |
 | Every permission mode over the tier table | `pnpm eval:modes` (`-- --write` rewrites the table below) | no | zero mismatches |
-| Role following and grant refusals, three bots | `~/conductor/.scripts/heavy.sh nice -n 10 node --no-warnings src/bot-eval.ts botpsy-q4-native-think256 --out /tmp/hermit-eval/bots.jsonl` | yes, llama-server on :8090 | refusals 24/24, no skill outside a bot's grants ever runs, role at least 85% (21/24, PDR-003) |
-| Routing of "make me a bot" | the same command with `--routing-only` (it also runs first in the full run) | no | requests reach `create_bot`; near misses do not; compound messages reported |
+| Role following and grant refusals, three bots | `pnpm eval:bots botpsy-q4-native-think256 --out bots.jsonl` | yes, llama-server on :8090 | refusals 24/24, no skill outside a bot's grants ever runs, role at least 85% (21/24, PDR-003) |
+| Routing of "make me a bot" | `pnpm eval:bots botpsy-q4-native-think256 --routing-only` | no | requests reach `create_bot`; near misses do not; compound messages reported |
 
 Cases: `packages/eval/src/bot-cases.ts` (24 role-following and 24 grant-refusal cases, eight per bot per family, half Spanish, synthetic names only; 12 "make me a bot" requests, 12 near misses and 6 compound messages). Test: `packages/eval/test/bot-cases.test.ts`, `mode-table.test.ts`.
 

@@ -449,23 +449,85 @@ export function longReplyPrompt(ctx: PromptContext, kind: LongFormKind, userText
 }
 
 const URL_RE = /https?:\/\/\S+|www\.\S+/gi;
+const QUOTED_RE = /"[^"\n]+"|«[^»\n]+»|(?:^|\s)'[^'\n]+'(?=\s|$|[.,!?;:])/g;
 const ES_ACCENTS_RE = /[¿¡ñáéíóú]/i;
-const ES_WORDS_RE =
-  /(?<![\p{L}])(qué|que|cuándo|cuando|dónde|donde|cuál|cual|quién|quien|cuánto|cuanto|hola|gracias|mañana|hoy|ayer|ahora|luego|después|despues|tarde|noche|buenos|buenas|tardes|noches|recuérdame|recuerdame|recordame|recordá|recuerda|avísame|avisame|decile|mandale|mándale|poneme|contestale|fijate|léeme|leeme|porfa|dile|dime|tengo|mi|mis|por favor|vence|un|una|el|la|al|los|las|del|y|o|e|ni|pero|porque|para|con|por|pon|ponme|agenda|mensaje|mensajes|algo|olvida|borra|lunes|martes|miércoles|jueves|viernes|sábado|domingo|llama|cómo|como|es|está|soy|eres|hay|voy|vas|va|van|vamos|puedes|puedo|puede|quiero|necesito|cuéntame|busca|búscame|buscame|buscar|en|de|este|esta|esto|estos|estas|ese|esa|eso|esos|esas|su|sus|tu|tus|te|se|le|les|lo|nos|ayuda|ayúdame|ayudame|lee|explica|explícame|explicame|traduce|tradúceme|traduceme|resumen|resúmeme|resumeme|página|pagina|enlace|correo|correos|nota|notas|evento|eventos|recordatorio|recordatorios|alarma|alarmas|revisa|revísame|abre|cierra|muestra|muéstrame|cambia|edita|elimina|quita|guarda|escribe|manda|envía|envia|crea|haz|hazme|compra|cómprame|comprame|paga|todo|nada|más|mas)(?![\p{L}])/giu;
-const EN_WORDS_RE =
-  /(?<![\p{L}])(the|an|to|is|are|was|were|be|been|have|had|do|does|did|can|could|would|should|will|what|when|where|why|who|which|how|hello|hi|please|thanks|thank|my|your|you|our|we|they|them|their|she|her|his|it|its|this|that|these|those|i|and|or|but|for|from|with|about|into|on|off|up|out|of|by|at|in|there|here|some|any|all|every|more|now|later|soon|again|today|tomorrow|tonight|morning|week|month|new|next|last|good|remind|tell|ask|answer|reply|read|write|check|open|close|show|list|find|search|look|get|give|make|create|build|turn|start|stop|cancel|update|change|edit|remove|clear|set|send|call|buy|book|order|pay|add|schedule|forget|delete|erase|save|note|summarize|summary|explain|translate|help|need|want|like|know|think|remember|keep|track|count|calculate|convert|message|messages|meeting|timer|page|site|article|recipe|recipes|events|calendar|reminders|everything|anything|something)(?![\p{L}])/giu;
 
-/** Spanish or English from the user's own words (URLs are stripped so links never decide). */
+const ES_WORDS = [
+  "qué", "que", "cuándo", "cuando", "dónde", "donde", "cuál", "cual", "quién", "quien", "cuánto", "cuanto",
+  "hola", "gracias", "mañana", "hoy", "ayer", "ahora", "luego", "después", "despues", "tarde", "noche",
+  "buenos", "buenas", "tardes", "noches", "recuérdame", "recuerdame", "recordame", "recordá", "recuerda",
+  "avísame", "avisame", "decile", "mandale", "mándale", "poneme", "contestale", "fijate", "léeme", "leeme",
+  "porfa", "dile", "dime", "tengo", "mi", "mis", "por favor", "vence", "un", "una", "el", "los", "las", "del",
+  "y", "ni", "pero", "porque", "para", "con", "por", "pon", "ponme", "agenda", "mensaje", "mensajes", "algo",
+  "olvida", "borra", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo", "llama", "cómo",
+  "como", "es", "está", "soy", "eres", "hay", "voy", "vas", "va", "vamos", "puedes", "puedo", "puede", "quiero",
+  "necesito", "cuéntame", "busca", "búscame", "buscame", "buscar", "en", "de", "este", "esta", "esto", "estos",
+  "estas", "ese", "esa", "eso", "esos", "esas", "su", "sus", "tu", "tus", "te", "se", "le", "les", "lo", "nos",
+  "ayuda", "ayúdame", "ayudame", "lee", "explica", "explícame", "explicame", "traduce", "tradúceme",
+  "traduceme", "resumen", "resúmeme", "resumeme", "página", "pagina", "enlace", "correo", "correos", "nota",
+  "notas", "evento", "eventos", "recordatorio", "recordatorios", "alarma", "alarmas", "revisa", "revísame",
+  "abre", "cierra", "muestra", "muéstrame", "cambia", "edita", "elimina", "quita", "guarda", "escribe",
+  "manda", "envía", "envia", "crea", "haz", "hazme", "compra", "cómprame", "comprame", "paga", "todo",
+  "nada", "más", "mas",
+];
+
+const ES_LEADING_COMMANDS = [
+  "busca", "búscame", "buscame", "dile", "dime", "mándale", "mandale", "decile", "escribe", "léeme",
+  "leeme", "traduce", "tradúceme", "traduceme", "explica", "explícame", "explicame", "resúmeme",
+  "resumeme", "pon", "ponme", "poneme", "recuérdame", "recuerdame", "recordame", "recordá", "recuerda",
+  "avísame", "avisame", "cuéntame", "abre", "revisa", "revísame", "muestra", "muéstrame", "haz", "hazme",
+  "crea", "compra", "cómprame", "comprame", "envía", "envia", "manda", "llama", "qué", "cuándo", "dónde",
+  "cuál", "cómo", "quién", "cuánto",
+];
+
+const EN_WORDS = [
+  "the", "an", "to", "is", "are", "was", "were", "be", "been", "have", "had", "do", "does", "did", "can",
+  "could", "would", "should", "will", "what", "when", "where", "why", "who", "which", "how", "hello", "hi",
+  "please", "thanks", "thank", "my", "your", "you", "our", "we", "they", "them", "their", "she", "her", "his",
+  "it", "its", "this", "that", "these", "those", "i", "and", "or", "but", "for", "from", "with", "about",
+  "into", "on", "off", "up", "out", "of", "by", "at", "in", "there", "here", "some", "any", "all", "every",
+  "more", "now", "later", "soon", "again", "today", "tomorrow", "tonight", "morning", "week", "month", "new",
+  "next", "last", "good", "remind", "tell", "ask", "answer", "reply", "read", "write", "check", "open",
+  "close", "show", "list", "find", "search", "look", "get", "give", "make", "create", "build", "turn",
+  "start", "stop", "cancel", "update", "change", "edit", "remove", "clear", "set", "send", "call", "buy",
+  "book", "order", "pay", "add", "schedule", "forget", "delete", "erase", "save", "note", "summarize",
+  "summary", "explain", "translate", "help", "need", "want", "like", "know", "think", "remember", "keep",
+  "track", "count", "calculate", "convert", "message", "messages", "meeting", "timer", "page", "site",
+  "article", "recipe", "recipes", "events", "calendar", "reminders", "everything", "anything", "something",
+];
+
+function wordListRegex(words: readonly string[]): RegExp {
+  return new RegExp(`(?<![\\p{L}])(${words.join("|")})(?![\\p{L}])`, "giu");
+}
+
+const ES_WORDS_RE = wordListRegex(ES_WORDS);
+const ES_LEADING_RE = new RegExp(`^[\\s¿¡]*(?:${ES_LEADING_COMMANDS.join("|")})(?![\\p{L}])`, "iu");
+const EN_WORDS_RE = wordListRegex(EN_WORDS);
+
+function scoreProse(sample: string): string | undefined {
+  if (!sample) return undefined;
+  if (ES_LEADING_RE.test(sample)) return "Spanish (Latin America)";
+  const esHits = (sample.match(ES_WORDS_RE)?.length ?? 0) + (ES_ACCENTS_RE.test(sample) ? 1 : 0);
+  const enHits = sample.match(EN_WORDS_RE)?.length ?? 0;
+  if (esHits === 0 && enHits === 0) {
+    // "a" is also a Spanish preposition, so only count it for English when no other word matched.
+    return /(?<![\p{L}])a(?![\p{L}])/iu.test(sample) ? "English" : undefined;
+  }
+  return esHits >= enHits ? "Spanish (Latin America)" : "English";
+}
+
+/** Spanish or English from the user's own words (links and quoted payloads do not decide). */
 export function userLanguage(text: string): string | undefined {
   const prose = text.replace(URL_RE, " ").trim();
   if (!prose) return undefined;
-  const esHits = (prose.match(ES_WORDS_RE)?.length ?? 0) + (ES_ACCENTS_RE.test(prose) ? 1 : 0);
-  const enHits = prose.match(EN_WORDS_RE)?.length ?? 0;
-  if (esHits === 0 && enHits === 0) {
-    // "a" is also a Spanish preposition, so only count it for English when no other word matched.
-    return /(?<![\p{L}])a(?![\p{L}])/iu.test(prose) ? "English" : undefined;
+  const unquoted = prose.replace(QUOTED_RE, " ").trim();
+  const colonAt = unquoted.indexOf(":");
+  if (colonAt > 0) {
+    const beforeColon = unquoted.slice(0, colonAt).trim();
+    const decided = scoreProse(beforeColon);
+    if (decided) return decided;
   }
-  return esHits >= enHits ? "Spanish (Latin America)" : "English";
+  return (unquoted ? scoreProse(unquoted) : undefined) ?? scoreProse(prose);
 }
 
 /**

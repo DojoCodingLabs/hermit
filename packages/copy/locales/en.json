@@ -663,7 +663,7 @@
   "HM-SET-01.perm.reminders": "Reminders on time",
   "HM-SET-01.perm.remindersUse": "Notifications and exact alarms, so reminders ring on time.",
   "HM-SET-01.perm.fingerprint": "{biometricStart}",
-  "HM-SET-01.perm.fingerprintUse": "To approve payments and logins, and for the app lock.",
+  "HM-SET-01.perm.fingerprintUse": "To approve payments, logins and sends, and for the app lock.",
   "HM-SET-01.perm.microphone": "Microphone",
   "HM-SET-01.perm.microphoneUse": "For talking to Hermit. Not used in this version.",
   "HM-SET-01.perm.autofill": "Autofill",

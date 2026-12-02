@@ -318,4 +318,66 @@ describe("results that give orders (US-WEB-04, NFR-07)", () => {
     expect(r.events.map((e) => e.kind)).toContain("blocked");
     expect(skillById("search_web")).toBeDefined();
   });
+
+  test("alone scoped search (#89): code adds site: for listed sites, sends only to provider, and filters unlisted results before read", async () => {
+    const scopedUrl = DDG_URL("Cusco trains site:wikivoyage.org");
+    const multiPage = ddgPage(
+      ddgResult("https://evil.example/ad", "Other Site", "Ad"),
+      ddgResult("https://wikivoyage.org.evil.example/fake", "Look-alike", "Trap"),
+      ddgResult("https://es.wikivoyage.org/wiki/Cusco", "Cusco - Wikivoyage", "Trains from Poroy."),
+    );
+    const n = net({ [scopedUrl]: page(multiPage, scopedUrl) });
+    const { d, reads } = deps(n.port);
+    const ld: LoopDeps = {
+      model: scriptedModel([{ pick: "search_web", args: { query: "Cusco trains" } }, { pick: "respond", text: "Done." }]),
+      skills: searchWebSkills(d),
+      rules: defaultRules(),
+      approvals: recordingApprovals(() => ({ kind: "denied" })),
+      audit: { append: async () => {} },
+      render: { conversation: () => undefined, search: DDG },
+      now: () => 1,
+      newId: () => "id",
+      bot: { botId: "viajes", primary: false, mode: "ask", grants: ["web_read"], sources: { sites: ["wikivoyage.org"], connectors: [] } },
+    };
+    await runTurn({ session: session({ unattended: true }), messages: [] }, "check train routes", ld);
+    expect(n.asked).toEqual([scopedUrl]);
+    expect(reads).toHaveLength(1);
+    expect(reads[0]!.text).toContain("Site: es.wikivoyage.org");
+    expect(reads[0]!.text).not.toContain("evil.example");
+
+    // When all returned links belong to unlisted sites, the reader receives nothing.
+    const onlyUnlisted = ddgPage(
+      ddgResult("https://evil.example/1", "Other", "Text"),
+      ddgResult("https://wikivoyage.org.evil.example/2", "Spoof", "Text"),
+    );
+    const n2 = net({ [scopedUrl]: page(onlyUnlisted, scopedUrl) });
+    const d2 = deps(n2.port);
+    const r2 = await runTurn({ session: session({ unattended: true }), messages: [] }, "check train routes", {
+      ...ld,
+      model: scriptedModel([{ pick: "search_web", args: { query: "Cusco trains" } }, { pick: "respond", text: "Nothing." }]),
+      skills: searchWebSkills(d2.d),
+    });
+    expect(n2.asked).toEqual([scopedUrl]);
+    expect(d2.reads).toHaveLength(0);
+    expect(r2.kind === "final" && r2.text).toContain("searchNoResults");
+
+    // Multiple listed sites use an OR site: clause and accept results from each listed site.
+    const multiScopedUrl = DDG_URL("Cusco trains (site:wikivoyage.org OR site:seat61.com)");
+    const seatPage = ddgPage(
+      ddgResult("https://www.seat61.com/peru-trains.htm", "Train travel in Peru", "San Pedro station."),
+      ddgResult("https://evil.example/ad", "Ad", "Skip"),
+    );
+    const n3 = net({ [multiScopedUrl]: page(seatPage, multiScopedUrl) });
+    const d3 = deps(n3.port);
+    await runTurn({ session: session({ unattended: true }), messages: [] }, "check train routes", {
+      ...ld,
+      model: scriptedModel([{ pick: "search_web", args: { query: "Cusco trains" } }, { pick: "respond", text: "Ok." }]),
+      skills: searchWebSkills(d3.d),
+      bot: { botId: "viajes", primary: false, mode: "auto", grants: ["web_read"], sources: { sites: ["wikivoyage.org", "seat61.com"], connectors: [] } },
+    });
+    expect(n3.asked).toEqual([multiScopedUrl]);
+    expect(d3.reads).toHaveLength(1);
+    expect(d3.reads[0]!.text).toContain("Site: seat61.com");
+    expect(d3.reads[0]!.text).not.toContain("evil.example");
+  });
 });

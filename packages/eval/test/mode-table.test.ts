@@ -9,8 +9,11 @@ describe("the permission modes over the tier table (spec 6.4.1)", () => {
     expect(rows.filter((r) => r.got !== r.expected)).toEqual([]);
   });
 
-  test("search alone never runs before wave 2 unless the mode is Don't ask", () => {
-    for (const r of modeTable().filter((x) => x.skill === "search_web" && x.alone)) expect(r.got, `${r.mode} ${r.variant}`).toBe(r.mode === "dont_ask" ? "allow" : "suggestion");
+  test("search alone runs in Ask and Auto when scoped to listed sites, and stays suggestion when unscoped", () => {
+    for (const r of modeTable().filter((x) => x.skill === "search_web" && x.alone)) {
+      const want = r.mode === "dont_ask" || r.variant === "in_sources" ? "allow" : "suggestion";
+      expect(r.got, `${r.mode} ${r.variant}`).toBe(want);
+    }
   });
 
   test("money and logins: the fingerprint in a chat, never alone, and no mode runs them", () => {

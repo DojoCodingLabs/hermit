@@ -2,7 +2,7 @@ import {
   findUrls, parseWebUrl, PRIVATE_GROUPS, readKind, registrableDomain, tierOf,
   type BotSources, type PermissionMode, type ReadKind, type Risk, type RiskTier, type SessionState, type SkillGroup, type ToolCall,
 } from "@hermit/core";
-import type { PolicyDecision } from "./policy.ts";
+import { isPlainSearchQuery, type PolicyDecision } from "./policy.ts";
 
 /**
  * Multi-bot (spec 6.4, 6.4.1): how a bot's grants, sources and permission mode settle the cage's decision. Pure, and it
@@ -35,11 +35,17 @@ export function holds(bot: BotCage, skill: SkillFacts): boolean {
 
 /**
  * The call reads from the bot's own sources: a page whose https host has a listed site as its registrable domain (a
- * look-alike host, plain http, or a site named anywhere else in the address never counts), or a listed connector. A
- * search never counts in wave 1: no alone turns exist yet, and wave 2 scopes a search to a listed site.
+ * look-alike host, plain http, or a site named anywhere else in the address never counts), a listed connector, or
+ * (wave 2, #80/#89) an alone `search_web` query of plain words <= 100 chars when the bot lists sites and sends to an
+ * https search provider (code adds `site:` words itself and filters results before the reader/model sees them).
  */
 export function inSources(call: ToolCall, skill: SkillFacts, sources: BotSources): boolean {
-  if (call.skill === SEARCH) return false;
+  if (call.skill === SEARCH) {
+    if (sources.sites.length === 0) return false;
+    const dest = call.destination ? parseWebUrl(call.destination) : undefined;
+    if (dest?.scheme !== "https") return false;
+    return isPlainSearchQuery(call.args.query);
+  }
   if (skill.group === "web_read" || skill.group === "web_tasks") {
     const url = typeof call.args.url === "string" ? parseWebUrl(call.args.url) : undefined;
     const site = url?.scheme === "https" ? registrableDomain(url.host) : undefined;
@@ -89,7 +95,7 @@ interface BotCall {
  * 5. Alone, Don't ask runs everything that's left.
  * 6. Alone, in Ask and Auto, a run that read private data can't use the web, and the other way round.
  * 7. Alone, in Ask and Auto: reads, notes, the private data the bot holds, and its own sites and connectors.
- * 8. Alone, Auto runs a low step anywhere, except a search in wave 1.
+ * 8. Alone, Auto runs a low step anywhere, except an unscoped search (not in sources).
  * 9. The rest waits as a suggestion.
  * A step the mode let run without a sheet carries `byMode`; the loop binds it like an approval. When today's decision
  * already allows the step, it is returned as it is.

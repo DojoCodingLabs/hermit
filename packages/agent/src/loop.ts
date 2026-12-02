@@ -589,6 +589,7 @@ export async function runTurn(
         ...(approvedArgsHash ? { approvedArgsHash } : {}),
         ...(approvedBinding ? { approvedBinding } : {}),
         ...(approvedByMode ? { byMode: approvedByMode } : {}),
+        ...(deps.bot ? { bot: deps.bot } : {}),
         ...(approvedSigned ? { signedApproval: approvedSigned } : {}),
         ...(found.length ? { found } : {}),
       });

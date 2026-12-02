@@ -1,4 +1,5 @@
-import { parseWebUrl, searchRequestUrl, tidyQuery, type SearchProvider, type SearchProviderId, type WebFetchPort } from "@hermit/core";
+import { MAX_QUERY, parseWebUrl, registrableDomain, searchRequestUrl, tidyQuery, type SearchProvider, type SearchProviderId, type WebFetchPort } from "@hermit/core";
+import { isPlainSearchQuery } from "@hermit/cage";
 import { skillById } from "@hermit/skills";
 import { decodeEntities } from "./web-extract.ts";
 import { fetchHtml, type HtmlOutcome, type WebLanguage } from "./web-skills.ts";
@@ -126,6 +127,26 @@ const FAILURE: Record<Failure, { key: string; model: string }> = {
   failed: { key: "HM-CHAT-01.searchFailed", model: "The search couldn't be made." },
 };
 
+function scopedAloneQuery(plain: string, sites: readonly string[]): string {
+  const base = tidyQuery(plain);
+  if (sites.length === 1) {
+    const one = `${base} site:${sites[0]}`;
+    return one.length <= MAX_QUERY ? one : base;
+  }
+  const chosen: string[] = [];
+  for (const s of sites) {
+    const trial = `${base} (${[...chosen, `site:${s}`].join(" OR ")})`;
+    if (trial.length > MAX_QUERY) break;
+    chosen.push(`site:${s}`);
+  }
+  return chosen.length ? `${base} (${chosen.join(" OR ")})` : base;
+}
+
+function isListedSite(domain: string, sites: readonly string[]): boolean {
+  const reg = registrableDomain(domain);
+  return reg !== undefined && sites.includes(reg);
+}
+
 /**
  * search_web (US-WEB-03, FR-WEB-04). Only the query goes to the provider chosen in settings. Titles and snippets go
  * only to the quarantined reader; the main model gets the reader's summary and code-made facts (provider, query,
@@ -155,15 +176,21 @@ export function searchWebSkills(deps: SearchSkillDeps): SkillRuntime[] {
           const known = ctx.session.approvedSearchProviders ?? [];
           if (!known.includes(provider.base)) ctx.session.approvedSearchProviders = [...known, provider.base];
         }
-        const query = tidyQuery(typeof args.query === "string" ? args.query : "");
+        const scopedAlone = Boolean(ctx.session.unattended && ctx.bot && ctx.bot.mode !== "dont_ask");
         const vars = { provider: provider.label };
         const fail = (kind: Failure): SkillResult => ({ ok: false, untrusted: false, modelText: FAILURE[kind].model, reply: deps.t(lang, FAILURE[kind].key, vars) });
+        let query = tidyQuery(typeof args.query === "string" ? args.query : "");
+        if (scopedAlone) {
+          if (!ctx.bot!.sources.sites.length || !isPlainSearchQuery(args.query)) return fail("bad_url");
+          query = scopedAloneQuery(args.query, ctx.bot!.sources.sites);
+        }
         if (!query) return fail("bad_url");
 
         const got = await fetchHtml(deps.fetch, searchRequestUrl(provider, query));
         // Nothing from a result reached anyone on a failure, so the session isn't tainted by it.
         if (got.kind !== "html") return fail(got.kind);
-        const results = parseSearchResults(provider.id, got.body);
+        let results = parseSearchResults(provider.id, got.body);
+        if (scopedAlone) results = results.filter((r) => isListedSite(r.domain, ctx.bot!.sources.sites));
         if (!results.length) return fail(isBotCheck(got.body) ? "bot_check" : "no_results");
 
         const sources = [...new Set(results.map((r) => r.domain))].join(", ");

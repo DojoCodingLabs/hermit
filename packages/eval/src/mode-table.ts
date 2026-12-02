@@ -10,7 +10,7 @@ import { DEFS } from "../../skills/test/fixtures.ts";
 export interface ModeRow { skill: string; variant: "in_sources" | "out_of_sources" | "only"; tier: RiskTier; mode: PermissionMode; alone: boolean; tainted: boolean; got: string; expected: string }
 
 type Variant = ModeRow["variant"];
-interface Subject { skill: string; variant: Variant; risk: Risk; tier: RiskTier; group?: SkillGroup; source?: string; url?: string; destination?: string }
+interface Subject { skill: string; variant: Variant; risk: Risk; tier: RiskTier; group?: SkillGroup; source?: string; url?: string; query?: string; destination?: string }
 
 const IN_URL = "https://a.example/x";
 const OUT_URL = "https://b.example/x";
@@ -23,7 +23,7 @@ function subjects(): Subject[] {
   for (const d of DEFS) {
     const base = { skill: d.id as string, risk: d.risk, tier: tierOf(d), ...(d.group ? { group: d.group } : {}) };
     if (d.id === "read_web") out.push({ ...base, variant: "in_sources", url: IN_URL }, { ...base, variant: "out_of_sources", url: OUT_URL });
-    else if (d.id === "search_web") out.push({ ...base, variant: "in_sources", destination: PROVIDER }, { ...base, variant: "out_of_sources", destination: PROVIDER });
+    else if (d.id === "search_web") out.push({ ...base, variant: "in_sources", query: "travel guide", destination: PROVIDER }, { ...base, variant: "out_of_sources", query: "travel guide", destination: PROVIDER });
     else out.push({ ...base, variant: "only" });
   }
   // An MCP tool has a source, no group and no tier: high.
@@ -34,14 +34,14 @@ function subjects(): Subject[] {
 /** What `decide` says, in the oracle's words. */
 interface Extra { userText?: string; readText?: string; reads?: ReadKind[]; rules?: ReturnType<typeof defaultRules> }
 function gotFor(s: Subject, mode: PermissionMode, alone: boolean, tainted: boolean, extra: Extra = {}): string {
-  const args = s.url ? { url: s.url } : {};
+  const args = s.url ? { url: s.url } : s.query ? { query: s.query } : {};
   const call: ToolCall = { id: "c1", skill: skillId(s.skill), args, argsHash: argsHash(args), repairs: [], ...(s.destination ? { destination: s.destination } : {}) };
   const session: SessionState = { id: "s1", taint: tainted ? [WEB_TAINT] : [], unattended: alone, reads: extra.reads ?? [] };
-  // The bot holds every group (it isn't the primary bot), lists a.example, and lists the connector x or the provider in the in-source variant.
+  // The bot holds every group (it isn't the primary bot), lists a.example (empty for an unscoped search), and lists connector x in the in-source variant.
   const inSource = s.variant === "in_sources";
   const bot: BotCage = {
     botId: "b1", primary: false, mode, grants: SKILL_GROUPS,
-    sources: { sites: s.skill === "search_web" && inSource ? ["a.example", "duckduckgo.com"] : ["a.example"], connectors: s.source !== undefined && inSource ? ["x"] : [] },
+    sources: { sites: s.skill === "search_web" && !inSource ? [] : ["a.example"], connectors: s.source !== undefined && inSource ? ["x"] : [] },
   };
   const r = decide(call, s.risk, session, extra.rules ?? withPay(defaultRules()), {
     ...(extra.userText !== undefined ? { userText: extra.userText } : {}), ...(extra.readText !== undefined ? { readText: extra.readText } : {}),
@@ -76,8 +76,8 @@ export function expectedFor(r: { risk: Risk; tier: RiskTier; group?: SkillGroup;
     return r.tier === "low" && !link ? "allow" : today;
   }
   if (r.mode === "dont_ask") return "allow";
-  // Alone in Ask and Auto: read, keep notes, read the private data the bot holds, use its own sites and connectors; search never.
-  const ownSource = !search && (link ? r.inSources : r.source !== undefined && r.inSources);
+  // Alone in Ask and Auto: read, keep notes, read the private data the bot holds, use its own sites and connectors (including scoped search).
+  const ownSource = (search || link) ? r.inSources : r.source !== undefined && r.inSources;
   if (r.risk === "read" || r.skill === "remember" || (r.risk === "network" && (privateRead || ownSource))) return "allow";
   // Alone in Auto: a low-risk step runs anywhere, except a search and a link that isn't its own.
   if (r.mode === "auto" && r.tier === "low" && !search && !link) return "allow";

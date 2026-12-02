@@ -117,6 +117,8 @@ export interface SkillRuntime {
      * user's approval (an approved domain or search provider, an address the user sent mail to).
      */
     byMode?: PermissionMode;
+    /** Multi-bot (#89): the bot this turn runs for, so scoped alone searches stay inside its listed sites. */
+    bot?: BotCage;
     /** The user's own words this turn, never tool output. */
     userText?: string;
     /** What destination() gave once for this call, the one the cage decided on. The skill contacts nothing else. */

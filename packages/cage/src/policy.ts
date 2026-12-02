@@ -181,6 +181,19 @@ const words = (text: string) => text.normalize("NFC").toLowerCase().replace(/[^\
 
 /** Letters, digits, spaces and the punctuation of a sentence: nothing an address or an encoding is made of. */
 const PLAIN = /^[\p{L}\p{N} \t\n.,;:!?¿¡'"()-]*$/u;
+export const MAX_ALONE_SEARCH_QUERY_CHARS = 100;
+const SEARCH_OPERATOR = /(?:^|\s)[a-z]+:/i;
+
+/**
+ * Checks whether an alone `search_web` query is plain words and sentence punctuation within 100 characters,
+ * with no search operators like `site:` (which code itself adds for listed sites per #80 / #89).
+ */
+export function isPlainSearchQuery(raw: unknown): raw is string {
+  if (typeof raw !== "string") return false;
+  const normalized = raw.normalize("NFC").trim();
+  if (!normalized || [...normalized].length > MAX_ALONE_SEARCH_QUERY_CHARS) return false;
+  return PLAIN.test(normalized) && !SEARCH_OPERATOR.test(normalized);
+}
 
 /**
  * The query to send in place of the call's `query` (search_web) when it is, word for word, in what the user wrote

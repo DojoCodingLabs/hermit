@@ -13,6 +13,7 @@ interface Turn {
   sites?: string[];
   connectors?: string[];
   url?: string;
+  query?: string;
   destination?: string;
   /** The user's own words this turn. */
   said?: string;
@@ -22,8 +23,9 @@ interface Turn {
 
 /** One call by bot b1 under the default rules: `[effect, ruleId, byMode, followUp]`. */
 const d = (skill: string, risk: Risk, facts: SkillFacts, o: Turn) => {
+  const args = { ...(o.url ? { url: o.url } : {}), ...(o.query !== undefined ? { query: o.query } : {}) };
   const r = decide(
-    { ...call(skill, o.url ? { url: o.url } : {}), destination: o.destination },
+    { ...call(skill, args), destination: o.destination },
     risk,
     session({ unattended: o.alone ?? false, taint: o.taint ? [WEB] : [], reads: o.reads }),
     defaultRules(),
@@ -212,10 +214,36 @@ describe("permission modes in the cage (spec 6.4, 6.4.1)", () => {
     expect(holds({ ...b, primary: true }, {})).toBe(true);
     const page = (url: string) => inSources(call("read_web", { url }), READ_WEB, b.sources);
     expect(["https://www.wikivoyage.org/ark:/1", "https://wikivoyage.org.evil.example/x", "http://wikivoyage.org/x", "https://evil.example/?u=wikivoyage.org"].map(page)).toEqual([true, false, false, false]);
-    // A search never counts in wave 1, even with a listed site in its args or as its provider.
-    const onSite = "https://www.wikivoyage.org/search";
-    expect(inSources({ ...call("search_web", { query: "Ana Prueba", url: onSite }), destination: onSite }, READ_WEB, b.sources)).toBe(false);
+    // Scoped alone search counts as inSources only when the bot lists sites, uses an https provider, and proposes plain words <= 100 chars without operators.
+    expect(inSources({ ...call("search_web", { query: "ferry schedules" }), destination: DDG }, READ_WEB, b.sources)).toBe(true);
+    expect(inSources({ ...call("search_web", { query: "ferry schedules" }), destination: DDG }, READ_WEB, { sites: [], connectors: [] })).toBe(false);
+    expect(inSources({ ...call("search_web", { query: "ferry site:evil.example" }), destination: DDG }, READ_WEB, b.sources)).toBe(false);
+    expect(inSources({ ...call("search_web", { query: "a".repeat(101) }), destination: DDG }, READ_WEB, b.sources)).toBe(false);
+    expect(inSources({ ...call("search_web", { query: "ferry schedules" }), destination: "http://search.example/" }, READ_WEB, b.sources)).toBe(false);
     expect([inSources(call("conn_x_list"), { source: "x" }, b.sources), inSources(call("conn_y_list"), { source: "y" }, b.sources)]).toEqual([true, false]);
+  });
+
+  test("search alone (#89): Ask and Auto allow scoped plain searches on listed sites; unscoped, hostile, or private-split waits", () => {
+    const allowAll: PolicyRule[] = [{ id: "allow-all", skill: "*", effect: "allow" }];
+    for (const mode of ["ask", "auto"] as const) {
+      expect(d("search_web", "network", READ_WEB, { mode, alone: true, sites: ["wikivoyage.org"], query: "Cusco trains", destination: DDG })).toEqual(["allow", "bot-alone-sources", mode, undefined]);
+      // No listed sites (unscoped), model-supplied site: operator, or long/encoded query stays a suggestion even in Auto.
+      expect(d("search_web", "network", READ_WEB, { mode, alone: true, sites: [], query: "Cusco trains", destination: DDG })[3], `${mode} unscoped`).toBe("suggestion");
+      expect(d("search_web", "network", READ_WEB, { mode, alone: true, sites: ["wikivoyage.org"], query: "trains site:otro.example", destination: DDG })[3], `${mode} site op`).toBe("suggestion");
+      expect(d("search_web", "network", READ_WEB, { mode, alone: true, sites: ["wikivoyage.org"], query: "https://otro.example", destination: DDG })[3], `${mode} url`).toBe("suggestion");
+      expect(d("search_web", "network", READ_WEB, { mode, alone: true, sites: ["wikivoyage.org"], query: "x".repeat(101), destination: DDG })[3], `${mode} >100`).toBe("suggestion");
+      // Private-data split holds even with allow-all configurable rules.
+      const split = decide(
+        { ...call("search_web", { query: "Cusco trains" }), destination: DDG },
+        "network",
+        session({ unattended: true, reads: ["private"] }),
+        allowAll,
+        { bot: cage(mode, ["web_read", "mail_read"], { sites: ["wikivoyage.org"], connectors: [] }), skill: READ_WEB },
+      );
+      expect([split.effect, split.ruleId, split.followUp], `${mode} split`).toEqual(["deny", "bot-alone-split", "suggestion"]);
+    }
+    // Don't ask stays unchanged (runs even unscoped or after private reads).
+    expect(d("search_web", "network", READ_WEB, { mode: "dont_ask", alone: true, sites: [], reads: ["private"], query: "Cusco trains", destination: DDG })).toEqual(["allow", "mode-dont-ask", "dont_ask", undefined]);
   });
 
   test("bot taint: a link or search from another bot's text never counts as the user's own words", () => {

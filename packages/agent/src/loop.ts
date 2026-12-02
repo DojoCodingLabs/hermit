@@ -3,7 +3,7 @@ import {
   type ApprovalOutcome, type FoundPerson, type Msg, type PermissionMode, type ReplyText, type SessionState, type SignedApprovalPayload, type SignedApprovalRequest,
   type SkillDef, type SkillGroup, type SkillId, type SignedApprovalTerms, type StopSignal, type TaintSource,
 } from "@hermit/core";
-import { decide, SIGNED_APPROVAL_MAX_TTL_MS, type SignedApprovalExpected, type SignedApprovals } from "@hermit/cage";
+import { decide, SIGNED_APPROVAL_MAX_TTL_MS, type PolicyDecision, type SignedApprovalExpected, type SignedApprovals } from "@hermit/cage";
 import { redactFound, resolvePeople, type PeopleOutcome } from "./people.ts";
 import type { HoldResult, LoopDeps, SignedBlockCode, SkillResult, SkillRuntime, StepEvent, TurnOutcome, TurnResult } from "./types.ts";
 import { wrapUntrusted } from "./untrusted.ts";
@@ -165,7 +165,10 @@ class TurnStopped extends Error {}
 /** Settles with `p`, or rejects with TurnStopped the moment the turn is stopped (an engine may not honor the signal). */
 function untilStopped<T>(p: Promise<T>, signal: StopSignal | undefined): Promise<T> {
   if (!signal) return p;
-  if (signal.aborted) return Promise.reject(new TurnStopped());
+  if (signal.aborted) {
+    p.catch(() => {});
+    return Promise.reject(new TurnStopped());
+  }
   return new Promise<T>((resolve, reject) => {
     const onAbort = () => reject(new TurnStopped());
     signal.addEventListener("abort", onAbort, { once: true });
@@ -216,6 +219,10 @@ export async function runTurn(
     events.push(e);
     deps.onEvent?.(e);
   };
+  const emitBlocked = (skill: string, reason: string, extra: { followUp?: PolicyDecision["followUp"]; code?: SignedBlockCode } = {}) => {
+    emit({ kind: "blocked", skill, reason, ...(extra.code ? { code: extra.code } : {}) });
+    deps.onBlocked?.({ skill, reason, ...(extra.followUp ? { followUp: extra.followUp } : {}), ...(extra.code ? { code: extra.code } : {}) });
+  };
   // Every id names exactly one skill: a second one (an installed connector or MCP tool named like a built-in) would
   // silently replace it in this map, so the turn refuses to start instead (SL-55 review).
   const byId = new Map<string, LoopDeps["skills"][number]>();
@@ -241,7 +248,11 @@ export async function runTurn(
     return done({ kind: "stopped", afterAction });
   };
 
-  messages.push({ role: "user", content: userText });
+  messages.push(
+    deps.untrustedPrompt !== undefined && userText === ""
+      ? { role: "user", content: deps.untrustedPrompt, untrusted: true }
+      : { role: "user", content: userText },
+  );
   /**
    * The reply prompt's words: nothing in reach can act, which the chat hears first (Q155). A plain string is a finished
    * reply; a ReplyText may say it was cut.
@@ -409,7 +420,7 @@ export async function runTurn(
     };
     if (decision.effect === "deny") {
       didNotRun();
-      emit({ kind: "blocked", skill: def.id, reason: decision.reason });
+      emitBlocked(def.id, decision.reason, decision.followUp ? { followUp: decision.followUp } : {});
       messages.push({ role: "tool", content: `Blocked: ${decision.reason}` });
       continue;
     }
@@ -437,7 +448,7 @@ export async function runTurn(
       await releaseHold();
       didNotRun();
       await audit({ event: "approval", skill: def.id, argsHash: call.argsHash, outcome: "denied" });
-      emit({ kind: "blocked", skill: def.id, reason });
+      emitBlocked(def.id, reason);
       messages.push({ role: "tool", content: `Blocked: ${reason}` });
     };
     /** A stop that came in before the step ran: nothing runs. */
@@ -487,7 +498,7 @@ export async function runTurn(
           didNotRun();
           await audit({ event: "approval", skill: def.id, argsHash: call.argsHash, outcome: "denied", reason: `signed.${prepared.reason}` });
           const blocked = SIGNED_BLOCKS[prepared.reason in SIGNED_BLOCKS ? (prepared.reason as keyof typeof SIGNED_BLOCKS) : "approval_terms"];
-          emit({ kind: "blocked", skill: def.id, reason: blocked.reason, code: blocked.code });
+          emitBlocked(def.id, blocked.reason, { code: blocked.code });
           messages.push({ role: "tool", content: `Blocked: ${blocked.reason}` });
           continue;
         }

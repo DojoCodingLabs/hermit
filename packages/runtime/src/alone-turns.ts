@@ -1,0 +1,252 @@
+import {
+  addReads, botInput, runTurn, wrapUntrusted,
+  type AuditSink, type LoopDeps, type PeopleDeps, type SignedBlockCode, type SkillRuntime, type StepEvent, type TurnResult,
+} from "@hermit/agent";
+import { holds, withPay, defaultRules, type PolicyDecision } from "@hermit/cage";
+import type { ApprovalPort, ReadKind, RenderContext, Sessions, SessionState, SkillDef, StopSignal, TaintSource } from "@hermit/core";
+import type { CompletionEngine } from "@hermit/model";
+import type { BotTurn } from "./bot-turns.ts";
+import type { RunPriority } from "./bot-api.ts";
+import type { RunQueue } from "./run-queue.ts";
+
+/** Maximum model calls an alone turn may make before ending cleanly (spec 6.7). */
+export const ALONE_MAX_MODEL_CALLS = 3;
+/** Maximum wall-clock duration for an alone turn before ending cleanly (spec 6.7). */
+export const ALONE_MAX_MS = 90_000;
+
+export type AloneTurnInput =
+  | { kind: "handoff"; fromBotId: string; text: string; reads?: readonly ReadKind[] }
+  | { kind: "routine"; routineId: string; instruction: string; trusted: boolean; taintKind?: TaintSource["kind"] };
+
+export interface BlockedFollowUp {
+  skill: string;
+  reason: string;
+  followUp?: "suggestion" | "money_note";
+  code?: SignedBlockCode;
+}
+
+export interface AloneTurnLive {
+  onEvent?(e: StepEvent): void;
+  signal?: StopSignal;
+}
+
+export interface AloneTurnResult {
+  kind: "final" | "needs_user" | "budget" | "stopped" | "error";
+  sessionId: string;
+  text?: string;
+  question?: string;
+  code?: "max_steps" | "repair_failed" | "model_error";
+  modelCalls: number;
+  executed: Array<{ skill: string; ok: boolean }>;
+  blocked: BlockedFollowUp[];
+  untrusted: boolean;
+}
+
+export interface AloneTurnDeps {
+  sessions: Sessions;
+  queue: RunQueue;
+  audit: AuditSink;
+  clearing: ReadonlySet<string>;
+  markRunning(botId: string, sessionId: string): () => void;
+  turnFor(botId: string): Promise<BotTurn>;
+  engineAt(priority: RunPriority): CompletionEngine;
+  modelFor(turn: BotTurn, engine: CompletionEngine, extraSkills: readonly SkillDef[]): LoopDeps["model"];
+  skillsFor(opts: {
+    botId: string;
+    turn: BotTurn;
+    engine: CompletionEngine;
+    userText: string;
+    signal: StopSignal;
+    held: (def: SkillDef, source?: string) => boolean;
+  }): Promise<{ skills: SkillRuntime[]; extraDefs: SkillDef[] }>;
+  render(): Promise<RenderContext>;
+  peopleFor(turn: BotTurn): PeopleDeps | undefined;
+  hasPayments: boolean;
+  timeZone(): string;
+  now(): number;
+  newId(): string;
+  onBlockedEvent?(sessionId: string, skill: string): Promise<void>;
+}
+
+const NEVER_APPROVE: ApprovalPort = {
+  request: async () => ({ kind: "denied", reason: "unattended" }),
+};
+
+function prepareInput(input: AloneTurnInput, now: () => number, newId: () => string): {
+  priority: RunPriority;
+  userText: string;
+  untrustedPrompt?: string;
+  taintSource?: TaintSource;
+  extraReads: readonly ReadKind[];
+} {
+  if (input.kind === "handoff") {
+    const wrapped = botInput({ botId: input.fromBotId, text: input.text, seal: newId(), at: now() });
+    return {
+      priority: "handoff",
+      userText: "",
+      untrustedPrompt: wrapped.text,
+      taintSource: wrapped.taint,
+      extraReads: input.reads ?? [],
+    };
+  }
+  if (input.trusted) {
+    return { priority: "routine", userText: input.instruction, extraReads: [] };
+  }
+  return {
+    priority: "routine",
+    userText: "",
+    untrustedPrompt: wrapUntrusted(input.instruction, "routine", newId()),
+    taintSource: { kind: input.taintKind ?? "web", ref: input.routineId, at: now() },
+    extraReads: [],
+  };
+}
+
+function createStepBudget(engine: CompletionEngine, now: () => number, callerSignal?: StopSignal) {
+  const startedAt = now();
+  let calls = 0;
+  let hit = false;
+  const controller = new AbortController();
+  const trip = () => {
+    if (hit) return;
+    hit = true;
+    controller.abort();
+  };
+  const onCallerAbort = () => controller.abort();
+  if (callerSignal?.aborted) controller.abort();
+  else callerSignal?.addEventListener("abort", onCallerAbort, { once: true });
+
+  const timer = setTimeout(trip, ALONE_MAX_MS);
+  if (typeof timer === "object" && timer !== null && "unref" in timer && typeof timer.unref === "function") {
+    timer.unref();
+  }
+
+  const budgeted: CompletionEngine = {
+    complete(req) {
+      if (controller.signal.aborted) return Promise.reject(new Error("Alone turn stopped."));
+      if (calls >= ALONE_MAX_MODEL_CALLS || now() - startedAt >= ALONE_MAX_MS) {
+        trip();
+        return Promise.reject(new Error("Alone turn step budget exhausted."));
+      }
+      calls++;
+      return engine.complete(req);
+    },
+  };
+
+  return {
+    engine: budgeted,
+    signal: controller.signal,
+    modelCalls: () => calls,
+    budgetHit: () => hit,
+    cleanup() {
+      clearTimeout(timer);
+      callerSignal?.removeEventListener("abort", onCallerAbort);
+    },
+  };
+}
+
+function toOutcome(result: TurnResult, session: SessionState, ctx: {
+  sessionId: string;
+  modelCalls: number;
+  executed: Array<{ skill: string; ok: boolean }>;
+  blocked: BlockedFollowUp[];
+  budgetHit: boolean;
+}): AloneTurnResult {
+  const base = {
+    sessionId: ctx.sessionId,
+    modelCalls: ctx.modelCalls,
+    executed: ctx.executed,
+    blocked: ctx.blocked,
+    untrusted: session.taint.length > 0,
+  };
+  if (ctx.budgetHit) return { kind: "budget", ...base };
+  if (result.kind === "final") return { kind: "final", text: result.text, ...base };
+  if (result.kind === "needs_user") return { kind: "needs_user", question: result.question, ...base };
+  if (result.kind === "stopped") return { kind: "stopped", ...base };
+  return { kind: "error", code: result.code, ...base };
+}
+
+/**
+ * Runs one unattended turn for `botId` (a handoff from another bot or a scheduled routine):
+ * - Starts a fresh `attended: false` session so the bot's attended chats stay untouched.
+ * - Holds `handoff` or `routine` priority in the run queue so user turns still preempt between model calls.
+ * - Marks the bot running for the duration so delete/reset/clear refuse `busy`.
+ * - Caps the turn at 3 model calls and ~90 s, and never opens an approval sheet.
+ */
+export async function runAloneTurn(
+  deps: AloneTurnDeps,
+  botId: string,
+  input: AloneTurnInput,
+  live: AloneTurnLive = {},
+): Promise<AloneTurnResult> {
+  if (deps.clearing.has(botId)) throw new Error(`Bot ${botId} is currently clearing.`);
+  const prepared = prepareInput(input, deps.now, deps.newId);
+  const sessionId = deps.newId();
+  const release = deps.queue.hold(prepared.priority);
+  const unmark = deps.markRunning(botId, sessionId);
+  const budget = createStepBudget(deps.engineAt(prepared.priority), deps.now, live.signal);
+
+  try {
+    const turn = await deps.turnFor(botId);
+    const session = await deps.sessions.start({ id: sessionId, attended: false, botId });
+    addReads(session, turn.profileReads);
+    if (prepared.extraReads.length) addReads(session, prepared.extraReads);
+    if (prepared.taintSource) await deps.sessions.markTainted(sessionId, prepared.taintSource);
+    const taintBefore = session.taint.length;
+
+    const held = (def: SkillDef, source?: string) => holds(turn.cage, { group: def.group, source });
+    const built = await deps.skillsFor({
+      botId,
+      turn,
+      engine: budget.engine,
+      userText: prepared.userText,
+      signal: budget.signal,
+      held,
+    });
+    const peopleDeps = deps.peopleFor(turn);
+    const blocked: BlockedFollowUp[] = [];
+    const executed: Array<{ skill: string; ok: boolean }> = [];
+
+    const result = await runTurn({ session, messages: [] }, prepared.userText, {
+      model: deps.modelFor(turn, budget.engine, built.extraDefs),
+      skills: built.skills,
+      bot: turn.cage,
+      prefixCacheKey: turn.cacheKey,
+      rules: deps.hasPayments ? withPay(defaultRules()) : defaultRules(),
+      approvals: NEVER_APPROVE,
+      audit: deps.audit,
+      render: deps.render,
+      now: deps.now,
+      timeZone: deps.timeZone(),
+      newId: deps.newId,
+      signal: budget.signal,
+      ...(prepared.untrustedPrompt !== undefined ? { untrustedPrompt: prepared.untrustedPrompt } : {}),
+      ...(peopleDeps ? { people: peopleDeps } : {}),
+      onBlocked: (entry: { skill: string; reason: string; followUp?: PolicyDecision["followUp"]; code?: SignedBlockCode }) => {
+        blocked.push(entry);
+      },
+      onEvent: (e) => {
+        if (e.kind === "executed") executed.push({ skill: e.skill, ok: e.ok });
+        live.onEvent?.(e);
+      },
+    });
+
+    for (const t of session.taint.slice(taintBefore)) {
+      await deps.sessions.markTainted(sessionId, t);
+    }
+    if (deps.onBlockedEvent) {
+      for (const b of blocked) await deps.onBlockedEvent(sessionId, b.skill);
+    }
+
+    return toOutcome(result, session, {
+      sessionId,
+      modelCalls: budget.modelCalls(),
+      executed,
+      blocked,
+      budgetHit: budget.budgetHit(),
+    });
+  } finally {
+    budget.cleanup();
+    unmark();
+    release();
+  }
+}

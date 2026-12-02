@@ -10,6 +10,7 @@ export * from "./app-lock.ts";
 export * from "./settings-view.ts";
 export * from "./vault.ts";
 export * from "./bot-api.ts";
+export * from "./alone-turns.ts";
 export * from "./run-queue.ts";
 export * from "./wallet.ts";
 // SL-54: what the app needs from the MCP client, so it depends on the runtime only.

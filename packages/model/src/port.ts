@@ -161,7 +161,7 @@ export function createModelPort(engine: CompletionEngine, profile: ModelProfile,
         const want = userLanguage(lastUser);
         return want === "English" ? ("en" as const) : want ? ("es-419" as const) : context().language;
       };
-      if (messages[messages.length - 1]?.role === "user" && options.capabilities && asksWhatHermitCanDo(lastUser)) {
+      if (messages[messages.length - 1]?.role === "user" && !messages[messages.length - 1]?.untrusted && options.capabilities && asksWhatHermitCanDo(lastUser)) {
         const text = await options.capabilities(lang());
         if (text) return { choice: "respond", text };
       }

@@ -2,7 +2,7 @@ import type {
   ApprovalOutcome, ApprovalPort, ApprovalRequest, ApprovalSummary, ContactsPort, FoundPerson, ModelPort, Msg, PermissionMode, RenderContext, SessionState,
   SignedApprovalPayload, SkillDef, SignedApprovalTerms, StopSignal, TaintSource,
 } from "@hermit/core";
-import type { AuditInput, BotCage, PolicyRule, SignedApprovals } from "@hermit/cage";
+import type { AuditInput, BotCage, PolicyDecision, PolicyRule, SignedApprovals } from "@hermit/cage";
 
 export interface SkillResult {
   ok: boolean;
@@ -202,6 +202,13 @@ export interface LoopDeps {
    * default, "hermit-v1", is kept only for callers with no bot.
    */
   prefixCacheKey?: string;
+  /**
+   * Unattended input wrapped in `<untrusted>` markers (handoff or untrusted routine, #80). Used only when
+   * `userText === ""`, so the model reads the input while `decide` keeps seeing empty `userText`.
+   */
+  untrustedPrompt?: string;
+  /** Called alongside each blocked step with any cage `followUp` ("suggestion" or "money_note"). */
+  onBlocked?(entry: { skill: string; reason: string; followUp?: PolicyDecision["followUp"]; code?: SignedBlockCode }): void;
 }
 
 /**

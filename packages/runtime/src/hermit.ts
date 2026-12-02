@@ -33,6 +33,7 @@ import { createRunQueue, queuedEngine, type RunQueue } from "./run-queue.ts";
 import { botMenu, cageFor, roleFor, type BotTurn } from "./bot-turns.ts";
 import { createBotsApi, isModeSetting } from "./bots.ts";
 import { createBotProposals, createBotRuntime } from "./bot-proposals.ts";
+import { runAloneTurn, type AloneTurnInput, type AloneTurnLive, type AloneTurnResult } from "./alone-turns.ts";
 
 /**
  * The phone's composition root for the first win. The app supplies adapters for each port;
@@ -281,6 +282,12 @@ export interface Hermit extends HermitBotsApi {
    * turn isn't a cut reply) or the session isn't attended.
    */
   continueReply(sessionId: string, live?: { onToken?(t: string): void; signal?: StopSignal }): Promise<TurnView>;
+  /**
+   * Multi-bot (#88): one unattended turn for a handoff or routine. Starts an unattended session for the bot, holds
+   * its queue priority so user turns still preempt between model calls, caps the turn at 3 model calls / ~90 s, and
+   * never opens an approval sheet.
+   */
+  runAlone(botId: string, input: AloneTurnInput, live?: AloneTurnLive): Promise<AloneTurnResult>;
   /** The notification listener feeds this (live, or the native queue on start). */
   messages: MessageStore;
   activity(): Promise<{ rows: ActivityRowView[]; chain: ChainView }>;
@@ -1114,6 +1121,12 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
     return ok ? "sent" : "failed";
   };
 
+  const renderFor = async (provider: SearchProvider | undefined) => {
+    const base = await messages.renderContext();
+    const withSearch = provider ? { ...base, search: { label: provider.label, base: provider.base, domain: provider.domain } } : base;
+    return ports.mailRender ? { ...withSearch, mail: await ports.mailRender() } : withSearch;
+  };
+
   const api: Hermit = {
     messages,
     bots: botsApi.bots,
@@ -1248,11 +1261,7 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
         rules: payments ? withPay(defaultRules()) : defaultRules(),
         approvals,
         audit,
-        render: async () => {
-          const base = await messages.renderContext();
-          const withSearch = provider ? { ...base, search: { label: provider.label, base: provider.base, domain: provider.domain } } : base;
-          return ports.mailRender ? { ...withSearch, mail: await ports.mailRender() } : withSearch;
-        },
+        render: async () => renderFor(provider),
         now: ports.now,
         timeZone: ports.timeZone(),
         newId: ports.newId,
@@ -1500,6 +1509,46 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
       if (!(await audit.verify(await ports.signer.publicKey())).ok) return { kind: "refused_broken" };
       const genesis = await audit.clear({ ts: ports.now(), sessionId: CLEAR_SESSION });
       return { kind: "cleared", count: genesis.clearedCount ?? 0 };
+    },
+    runAlone(botId, input, live = {}) {
+      return runAloneTurn(
+        {
+          sessions,
+          queue,
+          audit,
+          clearing,
+          markRunning,
+          turnFor,
+          engineAt,
+          modelFor: (turn, engine, extra) => portFor(turn, engine, extra),
+          skillsFor: async ({ botId: id, engine, userText, signal, held }) => {
+            const provider = ports.web ? searchProvider(await settings.get("search.provider")) : undefined;
+            const extra = await extraForTurn(userText, held);
+            const mcpSkills = extra.flatMap((x) => (x.mcp ? [x.mcp] : []));
+            const connSkills = extra.flatMap((x) => (x.connector ? [x.connector] : []));
+            const list = [
+              ...skills({ engine, notes: memory.forBot(id), signal, onPage: () => {}, provider }),
+              ...mcpRuntimes(mcpSkills, { engine, language: webLanguage(userText), signal }),
+              ...connectorRuntimes(connSkills),
+              ...(payments ? [await payments.runtime()] : []),
+              ...merchantTurn({ engine, signal, onPage: () => {} }),
+            ].filter((r) => held(r.def, r.source));
+            return { skills: list, extraDefs: extra.map((x) => (x.mcp ?? x.connector)!.def) };
+          },
+          render: async () => renderFor(ports.web ? searchProvider(await settings.get("search.provider")) : undefined),
+          peopleFor: (turn) => (holds(turn.cage, { group: "contacts" }) ? people() : undefined),
+          hasPayments: payments !== undefined,
+          timeZone: ports.timeZone,
+          now: ports.now,
+          newId: ports.newId,
+          onBlockedEvent: async (sessionId, skill) => {
+            await events.record({ name: "EVT-CAGE-01", sessionId, props: { skill } });
+          },
+        },
+        botId,
+        input,
+        live,
+      );
     },
     // SL-33 and SL-35: the vault, the profile inside it and form filling, over the same database and signed log. They
     // add no skill and nothing to the menu, so the model sees nothing of them (FR-VAULT-02).

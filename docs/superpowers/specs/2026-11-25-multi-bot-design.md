@@ -81,8 +81,9 @@ From a read of the code at master `0a9c7b4`:
 - `sessions.bot_id` (Hermit's id for every existing session) and `sessions.title`; `latest(botId)` and `clear(botId)` replace the global versions; "Clear conversation" clears one bot.
 - `notes.bot_id`, null meaning the shared profile. Existing untainted notes become shared profile facts (they were about the user); existing tainted notes stay Hermit's own. A bot reads its own notes plus the shared profile; tainted facts never enter the shared profile (today's rule, kept).
 - `bot_grants`: which skill groups a bot may use (6.4). Hermit's grants are today's global settings.
-- `routines`: id, bot_id, instruction, schedule (a parsed rule, plus the plain words shown back), active, last_run, next_run; `routine_runs` keeps the latest 20 per routine (running, done, failed with the reason).
+- `routines`: id, bot_id, instruction, the instruction's trust (typed, confirmed or untrusted, 7), schedule (a parsed rule, plus the plain words shown back), active, last_run, next_run; `routine_runs` keeps the latest 20 per routine (running, done, failed with the reason).
 - `a2a_tasks` and `a2a_messages` (6.3).
+- Wave 2 also adds `bot_cards` (suggestion and result cards, the money and login notes, folded handoffs and routine runs, check-ins), `bot_groups` and `bot_group_members` (6.1), and `bot_days` (each bot's daily counts and model time, 6.5 and 7). The tables, their columns and migration slots 18 to 22 are in the PRD's data model (2.9), decided 2026-12-02.
 - Every new table joins the erase list; the signed log records bot ids, task ids and routine ids, never content.
 
 ### 6.3 The A2A bus
@@ -100,7 +101,7 @@ Hermit's bots talk through an in-process bus that follows A2A 1.0 (https://a2a-p
 Parity in what bots can do together; Hermit's rules on what they can do to the world, under the permission mode the user picks (6.4.1):
 - **A bot's words are data.** When bot B handles a message from bot A, A's text enters B's turn as untrusted input with a new taint kind, `bot`, wrapped like a web page. The cage's "in the user's own words" checks (`urlInUserWords`, `queryInUserWords`) never count it. Grok Bot states the same principle for outside content ("Only your own messages count as instructions") but leaves bot messages unstated; Hermit makes it explicit.
 - **Work the user didn't start is unattended.** A turn started by a handoff or a routine runs with nobody present. What it may do alone depends on the mode (6.4.1); whatever the mode doesn't allow alone becomes a suggestion card in that bot's chat (and in Hermit's report), approved later with the normal sheet. The card shows only code-written text.
-- **Results stay out of the chat's memory (Q205).** A bot's results reach other chats (Hermit's report, a handoff's answer, the briefing) as cards rendered by code, quoted and marked. Hermit reads a result's text only in the turn the user asks about it; that turn is tainted, and afterwards the chat's history keeps a code-written line in place of the text ("Leí el resultado de Viajes de las 10:00"), so the chat itself stays clean for payments and logins. A bot's own posted findings follow the same rule in its own chat: its next wake reads its typed notes, not its raw transcript.
+- **Results stay out of the chat's memory (Q205).** A bot's results reach other chats (Hermit's report, a handoff's answer, the briefing) as cards rendered by code that show only code's facts: the bot, the time, the status and a count ("Viajes · 10:00 · 1 resultado nuevo"). Tapping a card opens the bot's own chat, where its words are its messages, and the roster row for a background result shows code's status line, not the text (decided 2026-12-02). Hermit reads a result's text only in the turn the user asks about it; that turn is tainted, and afterwards the chat's history keeps a code-written line in place of the text ("Leí el resultado de Viajes de las 10:00"), so the chat itself stays clean for payments and logins. A bot's own posted findings follow the same rule in its own chat: its next wake reads its typed notes, not its raw transcript.
 - **Money and logins never start from a bot (Q206).** When a bot's work wants a payment or a login, it posts a code-written note ("Viajes quiere pagar: ábrelo para hacerlo") in its chat and in Hermit's report. The user asks for it in their own words, in a clean turn, through the normal sheet and the fingerprint. This holds in every mode.
 - **Each bot is a boundary.** A bot uses only the skill groups it holds: calendar, reminders, notes, messages (read, reply), mail (read, send), web (read, tasks), contacts, apps (open other apps with prefilled intents), vault and logins, wallet and pay. The cage receives the bot's grants with every turn; a skill outside them is denied in code, never offered in the menu. A bot can't grant anything to itself or another bot; grants change only in the bot's settings, and vault, logins, mail send and pay need the fingerprint to grant. Unlike Grok Bot ("Do not use separate Bots as a security boundary"), Hermit's bots are one.
 - **Sources.** Each bot lists its sources: sites and connectors it works from (for example, a travel bot: a few travel sites; a running coach: a fitness service's connector). In Ask mode they bound what it reads alone.
@@ -118,7 +119,7 @@ What bots may do alone is set by a permission mode (Q204). Hermit gets three mod
 | Money and logins | Fingerprint, in the user's own words (Q206) | Same | Same |
 
 - **Risk tiers are code, not the model.** Each skill carries a tier in its definition (low, medium, high); the cage reads the tier, the mode, attended or alone, and taint, and decides. Auto never asks the small model whether something is safe; a reviewer model on a 0.8B is weak and injectable. The builder writes the tier table with the skills; a skill without a tier is high.
-- **Search alone.** In Ask and Auto, search alone stays fail-closed in wave 1, since no alone turns exist yet; in wave 2, search alone is allowed when it's scoped to the bot's listed sites. Don't ask runs it, as it runs everything but money and logins.
+- **Search alone.** In Ask and Auto, search alone stays fail-closed in wave 1, since no alone turns exist yet; in wave 2, search alone is allowed when it's scoped to the bot's listed sites. Scoped means: code adds `site:` words for the bot's listed sites (the model never writes them) and sends the query only to the user's own search provider; the model's part is plain words and sentence punctuation, 100 characters or fewer; only result links on a listed site may be opened; and a run that read private data can't search at all (decided 2026-12-02). Don't ask runs it, as it runs everything but money and logins.
 - **Warnings ("advertencias").** Auto opens a sheet saying, in plain words, what will now run without asking. Don't ask opens a red sheet with the concrete risks ("una página web podría hacer que Hermit envíe mensajes o correos en tu nombre, borre cosas o comparta tus datos"), and needs the fingerprint plus typing "entiendo" (or "I understand", in either language). While a chat or bot runs in Auto or Don't ask, its header shows the mode as a chip (amber, red); the roster shows it on the bot's row.
 - **What stays in every mode:** money and the vault need the fingerprint (the Keystore key requires the user's presence; Q206); the signed log records every step; untrusted text stays marked; approval sheets and cards show only code-written text; the loop guards (6.5) and the budgets (7) hold; erase and delete stay the user's.
 - **Unchanged for the single chat today:** with no bots and Ask mode, Hermit behaves exactly as it does now.
@@ -126,11 +127,11 @@ What bots may do alone is set by a permission mode (Q204). Hermit gets three mod
 ### 6.5 Loop guards (Hermit's additions to parity)
 
 Grok Bot has "no switch" and once snowballed. Hermit keeps the reach and adds limits in code:
-- **One reply per message:** a bot's reply to a handoff can't itself start a new handoff back to the sender in the same chain.
-- **Hop cap:** a chain (one `contextId`) stops at 4 handoffs; the fifth is refused with a code-written note to the coordinator.
-- **Budget:** each bot has a daily budget of turns started by other bots or routines (default 24); when it runs out, work waits for the next day or the user.
+- **One reply per message:** a turn started by a handoff can't start a handoff back to the sender, in the same chain or a new one.
+- **Hop cap:** a chain (one `contextId`) stops at 4 handoffs; the first `message_bot` is hop 1 and replies don't count. The fifth is refused with a code-written note to the coordinator.
+- **Budget:** each bot takes at most 24 turns a day started by other bots, counted from local midnight. Routine runs don't count toward it; routines have their own limits (7). When it runs out, the task waits, still submitted, with a code-written line in the receiver's chat, until the next day or until the user taps Run in that bot's chat (decided 2026-12-02).
 - **Silence over noise:** an empty or near-empty reply ("." or "ok") closes the task without a message.
-- **A switch:** Settings has "Bots can message each other", on by default (parity), so the user can turn it off.
+- **A switch:** Settings has "Bots can message each other", on by default (parity), so the user can turn it off. The switch is the permission: while it's on, every bot holds `message_bot` and `reply_to_bot` (risk `local_write`, tier low), and they run alone in every mode once code has checked the target, the hop cap, the budget and the one reply. No bot needs its own grant for them (decided 2026-12-02).
 
 ### 6.6 One model, one queue
 
@@ -142,19 +143,19 @@ Every bot turn, user turn, handoff and routine run goes through one queue in the
 
 ### 6.7 Routines and wake-ups (Q202)
 
-- **Asking:** "revisa los precios cada hora", "todos los días a las 8". Code parses the words into a rule and shows them back under the routine ("Cada hora · próxima 10:00 · última 9:02, sin novedades"). A routine that can't be parsed asks.
+- **Asking:** "revisa los precios cada hora", "todos los días a las 8". Code parses the words into a rule and shows them back under the routine ("Cada hora · próxima hacia las 10:00 · última 9:02, sin novedades"). A routine that can't be parsed asks.
 - **When it may run:** on battery at most every 60 minutes; while charging as often as every 15 minutes (WorkManager's floor). Paused below 30% battery, at thermal status 2 or more, or in battery saver. Android may hold wakes while the phone sleeps (Doze), so "next run" says "around".
 - **Native:** a second unique periodic WorkManager job, `hermit-bots-wake`, every 15 minutes without the charging constraint, next to `hermit-night-wake`; JS decides what is due under the conditions above.
 - **One small step per wake:** load the model if needed (3 threads in the background), run one bot turn with a step budget (at most 3 model calls, about 90 s), save progress to the bot's notes, and post in the bot's chat only when something changed. A travel bot advances a little each hour; deep research across many sites waits for Boost (V2).
 - **Run history:** the latest 20 runs per routine, with Running, Done, Failed and the reason.
 - **Idle routines:** a bot the user hasn't opened in 7 days gets asked (in Hermit's report) whether to keep its routines; with no answer in 3 more days they pause. Grok Bot does the same after a long time away.
-- **Battery:** before the default ships, measure one hourly bot for a day on the S26 (estimate 5 to 10%); Settings shows model time and battery use per bot.
+- **Battery:** before the default ships, measure one hourly bot for a day on the S26 (estimate 5 to 10%); Settings shows model time per bot, and battery per bot only once that measurement exists, as an estimate labeled with the phone it was measured on (decided 2026-12-02).
 
 ### 6.8 Hermit as coordinator
 
-- **Creates bots** when asked, or offers one when the same kind of request keeps coming back with its own sources or schedule (Grok Bot's advice); always a proposal card the user confirms.
+- **Creates bots** when asked, or offers one when the same kind of request keeps coming back with its own sources or schedule (Grok Bot's advice); always a proposal card the user confirms. In wave 2 it offers once, when a request in its chat names a schedule code can read ("cada mañana"), and "No, gracias" is kept per kind of offer so it doesn't come back (decided 2026-12-02).
 - **Hands off work** with `message_bot`, and shows the handoff folded in its chat.
-- **Reports for all:** "¿qué hay de nuevo?" answers from each bot's latest results and pending suggestions, built by code from the bots' run records plus one model summary; the morning briefing (night shift) gains a section per bot with news.
+- **Reports for all:** "¿qué hay de nuevo?" keeps today's messages catch-up first, then adds a section per bot with news (decided 2026-12-02). The bots' sections answer from each bot's latest results and pending suggestions, built by code from the bots' run records plus one model summary; the morning briefing (night shift) gains a section per bot with news.
 - **Doesn't administer:** like Grok Bot's primary bot, it can't edit another bot's notes, grants or routines; it asks that bot, in a handoff, and the user confirms anything that needs it.
 
 ### 6.9 Screens
@@ -191,7 +192,7 @@ Hermit                                     ⌕  ＋
 | Event triggers (an email, a message, a webhook) | After wave 2: Hermit's notification listener and mail as triggers |
 | Check-ins and offers to take work | Wave 2, in Hermit's report and the morning briefing |
 | Approvals from unattended work expire; drafts for email you didn't start | Wave 2, as suggestion cards (kept until acted on) |
-| Usage by bot | Model time and battery by bot, wave 2 |
+| Usage by bot | Model time by bot, wave 2; battery by bot as an estimate once measured |
 | A shared cloud computer, account-wide tools | Not copied: grants per bot, on the phone |
 | Slack, Teams, X Chat surfaces | Not in V1 |
 | No switch for bot-to-bot | Hermit adds one, on by default |
@@ -213,8 +214,8 @@ Hermit                                     ⌕  ＋
 A plan written from this document listed what it couldn't settle. Three needed a product decision, now Q204 to Q206 in 6.4 and 6.4.1 (permission modes; results stay out of the chat's memory; money and logins never start from a bot). The rest are design calls:
 
 - **A routine's instruction as the user's words.** It counts as the user's own words for the cage's checks (addresses, search words, names) when the user typed it, or when it was drafted in an untainted turn and the user confirmed it on the code-rendered card. Drafted in a tainted turn, it is marked untrusted: the routine runs, but its words unlock nothing.
-- **Who answers in a group.** The bots named with `@` answer. With no `@`, one routing step picks a single bot; at most 2 bots answer one message. In a group only the user's messages start answers: a bot's message in a group never makes another bot answer, so groups can't loop. On the phone each answer is a separate 12 to 52 s turn.
-- **Budgets.** Handoffs and routines have separate budgets: each bot takes at most 24 turns a day started by other bots; routines are bounded by their own schedules. Across all bots, background model time on battery is capped at 45 minutes a day; while charging there is no daily cap beyond the heat guard. When a wake runs out of time, handoffs go before routines, and among routines the one that has waited longest goes first.
+- **Who answers in a group.** The bots named with `@` answer. With no `@`, one routing step in code picks a single bot (decided 2026-12-02); at most 2 bots answer one message. In a group only the user's messages start answers: a bot's message in a group never makes another bot answer, so groups can't loop. On the phone each answer is a separate 12 to 52 s turn.
+- **Budgets.** Handoffs and routines have separate budgets: each bot takes at most 24 turns a day started by other bots; routines are bounded by their own schedules, and their runs don't count toward the 24. Across all bots, background model time on battery is capped at 45 minutes a day; while charging there is no daily cap beyond the heat guard. When a wake runs out of time, handoffs go before routines, and among routines the one that has waited longest goes first.
 - **The battery pass mark.** One hourly bot on battery for 24 hours on the S26 must use at most 8% of the battery. If it uses more, the battery default becomes every 2 hours, and Settings shows the measured number.
 
 ## 8. Left to the builder

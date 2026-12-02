@@ -249,6 +249,41 @@ export const MIGRATIONS: readonly Migration[] = [
       UPDATE notes SET bot_id = 'hermit' WHERE tainted = 1;
       CREATE INDEX IF NOT EXISTS notes_by_bot ON notes (bot_id, created_at);`,
   },
+  {
+    // BOT-W2 (#79 slot 18, PDR-030): in-process A2A 1.0 bus tables and signed-log task reference.
+    id: 18,
+    name: "a2a",
+    slice: "BOT-W2",
+    sql: `
+      CREATE TABLE IF NOT EXISTS a2a_tasks (
+        id TEXT PRIMARY KEY,
+        context_id TEXT NOT NULL,
+        sender_bot_id TEXT NOT NULL,
+        receiver_bot_id TEXT NOT NULL,
+        state TEXT NOT NULL CHECK (state IN (
+          'TASK_STATE_SUBMITTED','TASK_STATE_WORKING','TASK_STATE_COMPLETED','TASK_STATE_FAILED',
+          'TASK_STATE_CANCELED','TASK_STATE_REJECTED','TASK_STATE_INPUT_REQUIRED','TASK_STATE_AUTH_REQUIRED'
+        )),
+        hop INTEGER NOT NULL CHECK (hop BETWEEN 1 AND 4),
+        parent_task_id TEXT,
+        reason TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS a2a_tasks_by_context ON a2a_tasks (context_id, hop, created_at);
+      CREATE INDEX IF NOT EXISTS a2a_tasks_by_receiver ON a2a_tasks (receiver_bot_id, state, created_at);
+      CREATE INDEX IF NOT EXISTS a2a_tasks_by_sender ON a2a_tasks (sender_bot_id, created_at);
+      CREATE TABLE IF NOT EXISTS a2a_messages (
+        id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('message', 'artifact')),
+        sender_bot_id TEXT NOT NULL,
+        parts TEXT NOT NULL,
+        reference_task_ids TEXT NOT NULL DEFAULT '[]',
+        kinds TEXT NOT NULL DEFAULT '' CHECK (kinds IN ('', 'private', 'web', 'private,web')),
+        created_at INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS a2a_messages_by_task ON a2a_messages (task_id, created_at);
+      ALTER TABLE audit ADD COLUMN task_id TEXT;`,
+  },
 ];
 
 /** Applies every migration not yet recorded, each in its own transaction. Returns the ids it applied. */

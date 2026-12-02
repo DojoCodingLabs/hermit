@@ -150,4 +150,26 @@ describe("the bot an entry belongs to (multi-bot)", () => {
     await db.exec("UPDATE audit SET bot_id = 'b2' WHERE seq = 3");
     expect(await log.verify(await before.publicKey())).toMatchObject({ ok: false, badSeq: 3 });
   });
+
+  test("the A2A task id is signed into its entry: old rows stay valid and tampering task_id breaks verification", async () => {
+    const pk = await before.publicKey();
+    const next = await appendEntry(OLD[1]!, { ts: 1_700_000_000_003, sessionId: "b1", event: "a2a", reason: "a2a.submitted", bot: "b1", task: "t1" }, before);
+    const without = { ...next };
+    delete without.task;
+    expect(verifyChain([...OLD, next], pk)).toEqual({ ok: true });
+    expect(verifyChain([...OLD, { ...next, task: "t2" }], pk)).toMatchObject({ ok: false, badSeq: 3 });
+    expect(verifyChain([...OLD, without], pk)).toMatchObject({ ok: false, badSeq: 3 });
+
+    const db = nodeSql();
+    await db.exec(`CREATE TABLE audit (
+      seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, session_id TEXT NOT NULL, event TEXT NOT NULL, skill TEXT, args_hash TEXT, decision TEXT,
+      outcome TEXT, prev_hash TEXT NOT NULL, hash TEXT NOT NULL, sig TEXT NOT NULL, cleared_count INTEGER, reason TEXT, payload_hash TEXT, approval_sig TEXT, bot_id TEXT)`);
+    const log = createAuditLog(db, before);
+    await log.migrate();
+    await log.append({ ts: 1_700_000_000_003, sessionId: "b1", event: "a2a", reason: "a2a.submitted", bot: "b1", task: "t1" });
+    expect((await createAuditLog(db, before).entries()).map((e) => e.task)).toEqual(["t1"]);
+    expect(await log.verify(pk)).toEqual({ ok: true });
+    await db.exec("UPDATE audit SET task_id = 't2' WHERE seq = 1");
+    expect(await log.verify(pk)).toMatchObject({ ok: false, badSeq: 1 });
+  });
 });

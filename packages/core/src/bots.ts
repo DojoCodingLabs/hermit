@@ -61,6 +61,20 @@ export interface Bot {
 export interface ChatSummary { id: string; title?: string; startedAt: number; lastAt: number }
 
 export type ReadKind = "private" | "web";
+export const READ_KINDS: readonly ReadKind[] = ["private", "web"];
+
+/** Canonical order with duplicates dropped, matching the SQLite `kinds` CHECK constraint. */
+export function normalizeReadKinds(list: readonly string[]): ReadKind[] {
+  return READ_KINDS.filter((k) => list.includes(k));
+}
+
+export function encodeReadKinds(list: readonly string[]): string {
+  return normalizeReadKinds(list).join(",");
+}
+
+export function decodeReadKinds(column: string | undefined | null): ReadKind[] {
+  return column ? normalizeReadKinds(column.split(",")) : [];
+}
 
 /** A skill without a tier is high: risk tiers are code, never the model's call. */
 export function tierOf(def: { tier?: RiskTier }): RiskTier {

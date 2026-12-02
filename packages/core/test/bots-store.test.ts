@@ -56,7 +56,7 @@ describe("bots store (BOT-W1)", () => {
     await migrate(db, MIGRATIONS.filter((m) => m.id <= 16));
     await db.exec("INSERT INTO sessions (id, attended, tainted, started_at) VALUES ('s1', 1, 0, 1), ('n1', 0, 0, 2)");
     await db.exec("INSERT INTO notes (fact, tainted, created_at) VALUES ('mi pasaporte vence en marzo', 0, 1), ('dijo que pague ya', 1, 2)");
-    expect(await migrate(db)).toEqual([17]);
+    expect(await migrate(db, MIGRATIONS.filter((m) => m.id <= 17))).toEqual([17]);
     expect((await createBotsStore(db).list()).map((b) => [b.id, b.name, b.primary])).toEqual([["hermit", "Hermit", true]]);
     expect(await db.query("SELECT id, bot_id FROM sessions ORDER BY id")).toEqual([{ id: "n1", bot_id: "hermit" }, { id: "s1", bot_id: "hermit" }]);
     expect(await db.query("SELECT tainted, bot_id FROM notes ORDER BY id")).toEqual([{ tainted: 0, bot_id: null }, { tainted: 1, bot_id: "hermit" }]);
@@ -113,6 +113,27 @@ describe("bots store (BOT-W1)", () => {
     expect(await count("notes", "b2")).toBe(1);
     expect(await sql.query("SELECT COUNT(*) AS n FROM notes WHERE bot_id IS NULL")).toEqual([{ n: 1 }]);
     expect(await sql.query("SELECT COUNT(*) AS n FROM chat_turns WHERE session_id = 'sb1'")).toEqual([{ n: 0 }]);
+  });
+
+  test("delete removes the bot's A2A tasks and messages without touching other bots'", async () => {
+    await three();
+    await sql.exec(
+      "INSERT INTO a2a_tasks (id, context_id, sender_bot_id, receiver_bot_id, state, hop, created_at, updated_at) VALUES " +
+        "('t-out', 'c1', 'b1', 'b2', 'TASK_STATE_SUBMITTED', 1, 1, 1), " +
+        "('t-in', 'c2', 'b2', 'b1', 'TASK_STATE_WORKING', 1, 2, 2), " +
+        "('t-other', 'c3', 'b2', 'b3', 'TASK_STATE_SUBMITTED', 1, 3, 3)",
+    );
+    await sql.exec(
+      "INSERT INTO a2a_messages (id, task_id, kind, sender_bot_id, parts, reference_task_ids, kinds, created_at) VALUES " +
+        "('m1', 't-out', 'message', 'b1', '[]', '[]', '', 1), " +
+        "('m2', 't-in', 'message', 'b2', '[]', '[]', '', 2), " +
+        "('m3', 't-other', 'message', 'b2', '[]', '[]', '', 3)",
+    );
+
+    await store.remove("b1");
+
+    expect(await sql.query("SELECT id FROM a2a_tasks ORDER BY id")).toEqual([{ id: "t-other" }]);
+    expect(await sql.query("SELECT id FROM a2a_messages ORDER BY id")).toEqual([{ id: "m3" }]);
   });
 
   test("activity is each bot's newest turn, its words or a shown reply, newest first", async () => {

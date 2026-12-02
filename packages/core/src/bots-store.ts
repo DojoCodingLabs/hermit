@@ -209,6 +209,11 @@ export function createBotsStore(sql: SqlPort, now: () => number = Date.now): Bot
         if (bot.primary) throw new BotError("primary", "Hermit can't be deleted.");
         await tx.exec("DELETE FROM chat_turns WHERE session_id IN (SELECT id FROM sessions WHERE bot_id = ?)", [id]);
         await tx.exec("DELETE FROM sessions WHERE bot_id = ?", [id]);
+        await tx.exec(
+          "DELETE FROM a2a_messages WHERE sender_bot_id = ? OR task_id IN (SELECT id FROM a2a_tasks WHERE sender_bot_id = ? OR receiver_bot_id = ?)",
+          [id, id, id],
+        );
+        await tx.exec("DELETE FROM a2a_tasks WHERE sender_bot_id = ? OR receiver_bot_id = ?", [id, id]);
         await tx.exec("DELETE FROM notes WHERE bot_id = ?", [id]);
         await tx.exec("DELETE FROM bot_grants WHERE bot_id = ?", [id]);
         await tx.exec("DELETE FROM bot_sources WHERE bot_id = ?", [id]);

@@ -1,4 +1,4 @@
-import { HERMIT_BOT_ID, type ReadKind } from "./bots.ts";
+import { decodeReadKinds, encodeReadKinds, HERMIT_BOT_ID, normalizeReadKinds, READ_KINDS, type ReadKind } from "./bots.ts";
 import type { SqlPort } from "./ports.ts";
 import { migrate } from "./schema.ts";
 
@@ -90,13 +90,8 @@ function ftsQuery(text: string, join: "OR" | "AND", prefix = false): string | nu
 type Row = { id: number; fact: string; tainted: number; created_at: number; bot_id?: string | null; kinds?: string };
 const COLS = "n.id, n.fact, n.tainted, n.created_at, n.bot_id, n.kinds";
 
-/** Read kinds in one order, each once: the column holds "", "private", "web" or "private,web" (migration 17). */
-const READ_KINDS: readonly ReadKind[] = ["private", "web"];
-const kindsIn = (list: readonly string[]): ReadKind[] => READ_KINDS.filter((k) => list.includes(k));
-const kindsOf = (column: string | undefined): ReadKind[] => kindsIn(column ? column.split(",") : []);
-
 const toNote = (r: Row): Note => {
-  const kinds = kindsOf(r.kinds);
+  const kinds = decodeReadKinds(r.kinds);
   return { id: r.id, fact: r.fact, tainted: r.tainted === 1, createdAt: r.created_at, ...(kinds.length ? { kinds } : {}) };
 };
 const toBotNote = (r: Row): Note => (r.bot_id == null ? { ...toNote(r), shared: true } : toNote(r));
@@ -137,17 +132,17 @@ export function createMemory(sql: SqlPort): Memory {
     const text = fact.trim();
     if (!text) throw new MemoryError("empty", "Nothing to remember.");
     if (text.length > MAX_FACT_CHARS) throw new MemoryError("too_long", `Facts are limited to ${MAX_FACT_CHARS} characters.`);
-    const kinds = kindsIn(opts.kinds);
+    const kinds = normalizeReadKinds(opts.kinds);
     return sql.transaction(async (tx) => {
       // The same fact twice is one note (a model repeating itself must not fill memory with copies). Saved again after
       // other reads, it keeps every read it followed: provenance only ever widens.
       const [same] = await tx.query<{ id: number; kinds: string }>("SELECT id, kinds FROM notes WHERE fact = ? AND tainted = ? AND bot_id IS ?", [text, opts.tainted ? 1 : 0, botId]);
       if (same) {
-        const wider = kindsIn([...kindsOf(same.kinds), ...kinds]).join(",");
+        const wider = encodeReadKinds([...decodeReadKinds(same.kinds), ...kinds]);
         if (wider !== same.kinds) await tx.exec("UPDATE notes SET kinds = ? WHERE id = ?", [wider, same.id]);
         return { id: same.id };
       }
-      await tx.exec("INSERT INTO notes (fact, tainted, created_at, bot_id, kinds) VALUES (?, ?, ?, ?, ?)", [text, opts.tainted ? 1 : 0, opts.now ?? Date.now(), botId, kinds.join(",")]);
+      await tx.exec("INSERT INTO notes (fact, tainted, created_at, bot_id, kinds) VALUES (?, ?, ?, ?, ?)", [text, opts.tainted ? 1 : 0, opts.now ?? Date.now(), botId, encodeReadKinds(kinds)]);
       const [row] = await tx.query<{ id: number }>("SELECT last_insert_rowid() AS id");
       return { id: row!.id };
     });
@@ -196,10 +191,10 @@ export function createMemory(sql: SqlPort): Memory {
       const next = size + line.length + (lines.length ? 1 : 0);
       if (next > maxChars) break;
       lines.push(line);
-      kinds.push(...kindsOf(r.kinds));
+      kinds.push(...decodeReadKinds(r.kinds));
       size = next;
     }
-    return { text: lines.join("\n"), kinds: kindsIn(kinds) };
+    return { text: lines.join("\n"), kinds: normalizeReadKinds(kinds) };
   };
 
   // Deleting is stricter than finding: every word must match, so a vague query can't wipe the store.

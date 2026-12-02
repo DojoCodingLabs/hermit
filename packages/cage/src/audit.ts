@@ -44,7 +44,9 @@ export type AuditEvent =
    * "mode.inherit"); never a name, a role or a note. It carries the bot it changed as `bot`, so Activity names it; the
    * global mode is about no bot and carries none.
    */
-  | "bot";
+  | "bot"
+  /** BOT-W2 (PDR-030): A2A task lifecycle change (`task` holds the task id and `reason` the code, never content). */
+  | "a2a";
 
 /** Metadata only: never message bodies or raw arguments, only their hash. */
 export interface AuditEntry {
@@ -73,6 +75,8 @@ export interface AuditEntry {
    * entry written before bots.
    */
   bot?: string;
+  /** BOT-W2 (PDR-030, migration 18): the A2A task id when an entry belongs to a bot handoff. */
+  task?: string;
   /** The previous entry's hash; on a log_cleared genesis, the head hash of the chain it replaced. */
   prevHash: string;
   hash: string;
@@ -99,6 +103,7 @@ function entryHash(e: Omit<AuditEntry, "hash" | "sig">): string {
   if (e.approvalSig !== undefined) tuple.push({ approvalSig: e.approvalSig });
   // Multi-bot: the same rule again, so entries from before bots verify as they did and the bot can't be changed.
   if (e.bot !== undefined) tuple.push({ bot: e.bot });
+  if (e.task !== undefined) tuple.push({ task: e.task });
   return sha256Hex(e.prevHash + canonicalJson(tuple));
 }
 

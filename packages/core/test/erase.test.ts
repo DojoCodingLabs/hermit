@@ -93,7 +93,7 @@ const ids = (plan: EraseStep[]): string[] => plan.map((s) => s.id);
 describe("erase plan (US-SET-03, HM-SET-03)", () => {
   test("covers every table the schema creates, plus the migration record", () => {
     const tables = schemaTables();
-    for (const t of ["notes", "audit", "reminders", "conversations", "messages", "sessions", "chat_turns", "approvals", "settings", "model_installs", "local_events", "schema_migrations"]) {
+    for (const t of ["notes", "audit", "reminders", "conversations", "messages", "sessions", "chat_turns", "approvals", "settings", "model_installs", "local_events", "a2a_tasks", "a2a_messages", "schema_migrations"]) {
       expect(tables).toContain(t);
     }
     // FTS is an index over notes: emptied by notes' delete trigger, never cleared directly.

@@ -18,7 +18,8 @@
     "spike:mcp": "node --no-warnings src/mcp-spike.ts",
     "spike:connector-draft": "node --no-warnings src/connector-draft-eval.ts",
     "eval:modes": "node --no-warnings src/mode-table.ts",
-    "eval:bots": "node --no-warnings src/bot-eval.ts"
+    "eval:bots": "node --no-warnings src/bot-eval.ts",
+    "eval:handoffs": "node --no-warnings src/handoff-eval.ts"
   },
   "dependencies": {
     "@hermit/core": "workspace:*",

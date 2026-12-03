@@ -198,6 +198,16 @@ const PAY_PAGE = { test: (t: string) => !QUESTION.test(t) && ((PAY_PAGE_VERB.tes
  */
 export const REPLY_COMMAND_WORDS = String.raw`dile a|dile que|d[ií]gale a|dec[ií]le|resp[oó]ndele|respondele|contesta(le)?|cont[eé]stale|contestale|av[ií]sale a|escr[ií]bele a|m[aá]ndale (un mensaje )?a \w+ (que|diciendo)|tell (?!me\b|us\b)\w+|text (?!me\b|us\b|messages?\b|back\b)\w+ \S+|let (?!me\b|us\b)\S+( \S+)? know|(?<!(?:a|an|any|the)\s)answer (?!me\b|us\b)\S+|send (?!me\b|us\b)\S+( \S+)? an? (message|text|msg)|(?<!(?:last|any|the)\s)msg \S+|m[aá]ndale (un )?(wasap|whatsapp|mensaje|msj) a \S+|(?<!(?:a|an|any|the)\s)reply to|(?:send|write|post|draft|compose|type) (?:a|an|the) (?:reply|answer) to|write back|text (?!me\b|us\b)\w+ (back|that)|text my \w+ back|message (?!me\b|us\b)(the |my )?\S+( \S+){0,2} (that|saying)`;
 
+// #194: "agenda" or "schedule" as a verb with an event and no article ("agenda cita con el dentista el martes", "agendá
+// almuerzo el viernes", "schedule meeting with Sofía on Monday"). The old alternative ended in a space the phrase's word
+// boundary then refused, so these reached no hint: a bot without the calendar left them to the model instead of code's
+// refusal. "agenda" after a determiner is the noun ("mi agenda el lunes", "la agenda el martes"), and "schedule" after
+// one is too ("my schedule for the meeting").
+const EVENT_ES = String.raw`almuerzos?|cenas?|desayunos?|citas?|reuni[oó]n(?:es)?|llamadas?|videollamadas?|juntas?|consultas?|turnos?|eventos?|entrevistas?|visitas?|clases?`;
+const AGENDA_EVENT = String.raw`(?<!(?:la|mi|tu|su|el|una|de|esta|esa|nuestra)\s)agend[aá](?:r|me|le)?\s+(?:un|una|el|la|${EVENT_ES})`;
+const EVENT_EN = String.raw`meetings?|calls?|appointments?|lunch|dinner|breakfast|interviews?|video\s+calls?|class(?:es)?|visits?|events?|check-?ups?`;
+const SCHEDULE_EVENT = String.raw`(?<!(?:my|the|your|our|a|this|that)\s)schedule\s+(?:(?:a|an|the|my)\s+)?(?:(?!(?:for|on|of|in|with|at|to|from)\s)[\p{L}'’-]+\s+){0,2}?(?:${EVENT_EN})`;
+
 const HINTS: readonly Hint[] = [
   { pattern: TO_BOT, skills: ["message_bot"], force: true, needs: "message_bot" },
   { pattern: MAKE_BOT, skills: ["create_bot"], force: true, needs: "create_bot" },
@@ -240,7 +250,7 @@ const HINTS: readonly Hint[] = [
   // Reading questions first: "what's on my calendar" must not match calendar_add's "on my calendar".
   { pattern: phrase(String.raw`qu[eé] tengo|tengo algo|c[oó]mo tengo|what('?s| is) on my (calendar|schedule|agenda)|what do i have|anything on my|am i (busy|free)|estoy (libre|ocupad[oa])|qu[eé] hay en mi (agenda|calendario)`), skills: ["calendar_read"], force: true },
   {
-    pattern: phrase(String.raw`ag[eé]ndame|ag[eé]ndale|agend[aá](r|me)?\s+(un|una|el|la|almuerzo|cena|cita|reuni[oó]n|llamada)\s|(pon|ponme|poneme|anota|agrega|agregá|añade|mete|m[eé]teme|metele|m[eé]tele)(\s+\S+){0,6}\s+(en|a|al)\s+(mi\s+|el\s+)?(calendario|agenda)|en mi (calendario|agenda)|agenda(r)?\s+(un|una)\s+\S+|(to|in|on) my calendar|schedule (a|an|my)\s+\S+(\s+\S+){0,4}\s+(on|at|for|tomorrow|today)|block\s+\S+(\s+\S+)?\s+(on|for|from|tomorrow)`),
+    pattern: phrase(String.raw`ag[eé]ndame|ag[eé]ndale|${AGENDA_EVENT}|${SCHEDULE_EVENT}|(pon|ponme|poneme|anota|agrega|agregá|añade|mete|m[eé]teme|metele|m[eé]tele)(\s+\S+){0,6}\s+(en|a|al)\s+(mi\s+|el\s+)?(calendario|agenda)|en mi (calendario|agenda)|agenda(r)?\s+(un|una)\s+\S+|(to|in|on) my calendar|schedule (a|an|my)\s+\S+(\s+\S+){0,4}\s+(on|at|for|tomorrow|today)|block\s+\S+(\s+\S+)?\s+(on|for|from|tomorrow)`),
     skills: ["calendar_add"],
     force: hasTime,
   },

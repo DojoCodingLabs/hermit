@@ -436,6 +436,30 @@ describe("create_bot (multi-bot, Task 12): asking Hermit for a bot routes to it,
   });
 });
 
+describe("#194: \"agenda\" or \"schedule\" with an event, and no article, is an event", () => {
+  const route = (text: string) => routeIntent(text, [...firstWinSkills, ...intentSkills]);
+  test.each([
+    "agenda cita con el dentista el martes a las 10",
+    "agendá almuerzo con Sofía el viernes a la 1",
+    "agendar llamada con el banco mañana a las 9",
+    "agenda junta del equipo el jueves de 2 a 3",
+    "Hermit, agenda consulta con la doctora el miércoles a las 4",
+    "schedule meeting with Sofía on Monday from 3 to 4",
+    "schedule call with the bank tomorrow at 9",
+    "please schedule dentist appointment on Tuesday at 10am",
+  ])("%s routes to calendar_add, forced", (text) => {
+    expect(route(text)).toMatchObject({ skills: [{ id: "calendar_add" }], force: true });
+  });
+  test.each([
+    "mi agenda el lunes está llena",
+    "la agenda el martes se ve tranquila",
+    "¿qué hay en la agenda el lunes?",
+    "the meeting schedule changed",
+  ])("%s does not route to calendar_add", (text) => {
+    expect(route(text).skills.map((s) => s.id)).not.toEqual(["calendar_add"]);
+  });
+});
+
 describe("a question never becomes an action (Task 19 review C1, I1)", () => {
   const all = [...firstWinSkills, ...intentSkills];
   const route = (text: string) => routeIntent(text, all).skills.map((s) => s.id as string);

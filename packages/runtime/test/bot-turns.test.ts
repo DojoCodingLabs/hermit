@@ -93,6 +93,15 @@ test("a bot that lacks the skill answers in code's words", async () => {
   expect(view).toMatchObject({ kind: "reply", text: copy("es-419", "HM-BOT-02.withheld", { what: copy("es-419", "HM-BOT-02.what.calendar") }) });
   expect(w.requests).toHaveLength(0);
 });
+test("#194: an event asked with \"agenda\" or \"schedule\" and no article gets code's refusal from a bot without the calendar", async () => {
+  const w = await setup([]);
+  await w.store.create({ id: "b3", name: "Lector", role: "Lees los mensajes.", grants: ["messages_read"], sources: none, mode: null });
+  const s = await w.hermit.resumeSession("b3");
+  for (const [lang, text] of [["es-419", "agenda cita con el dentista el martes a las 10"], ["es-419", "agendá almuerzo con Sofía el viernes"], ["en", "schedule meeting with Sofía on Monday from 3 to 4"]] as const) {
+    expect.soft(await w.hermit.send(s, text), text).toMatchObject({ kind: "reply", text: copy(lang, "HM-BOT-02.withheld", { what: copy(lang, "HM-BOT-02.what.calendar") }) });
+  }
+  expect(w.requests).toHaveLength(0);
+});
 test("a request for a skill the bot lacks is refused even when the reads that ride along are held", async () => {
   const w = await setup([]);
   await w.store.create({ id: "b3", name: "Lector", role: "Lees los mensajes.", grants: ["messages_read"], sources: none, mode: null });

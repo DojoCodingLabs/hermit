@@ -36,6 +36,7 @@ import { createBotProposals, createBotRuntime } from "./bot-proposals.ts";
 import { runAloneTurn, type AloneTurnInput, type AloneTurnLive, type AloneTurnResult } from "./alone-turns.ts";
 import { createHandoffs, type HandoffDelivery } from "./handoffs.ts";
 import { cardView, reviewCard } from "./suggestion-cards.ts";
+import { postedResults, readResult } from "./result-cards.ts";
 
 /**
  * The phone's composition root for the first win. The app supplies adapters for each port;
@@ -645,8 +646,13 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
   // permission (#80): on by default, and read again when a message_bot runs. Code resolves the name, runs its checks,
   // writes the task and queues the receiver's alone turn at "handoff" priority; its answer closes the task.
   const messagingOn = async () => (await settings.get("bots.messaging")) !== "0";
+  const a2a = createA2aStore(sql, ports.now, ports.newId);
+  // #92, #94: the cards in bots' chats. A handoff's result is kept here when its task ends.
+  const cardsStore = createBotCardsStore(sql, ports.now);
   const handoffs = createHandoffs({
-    a2a: createA2aStore(sql, ports.now, ports.newId),
+    a2a,
+    cards: cardsStore,
+    latestSession: (botId) => sessions.latest(botId),
     roster: () => store.list(),
     enabled: messagingOn,
     audit,
@@ -1160,13 +1166,57 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
     return ports.mailRender ? { ...withSearch, mail: await ports.mailRender() } : withSearch;
   };
 
+  /**
+   * #94, security review: the turn that reads another bot's result when the user asks. Answer-only: no skills at all (no
+   * message_bot, sends, remote writes, connectors, web or pay), Ask with no grants, so none of the alone-mode allowances,
+   * nothing approved, and none of the reading bot's notes or the shared profile. The result comes in wrapped as that
+   * bot's words and the session is tainted with the `bot` kind. Its session lives in memory only and is never a chat.
+   */
+  const NO_APPROVALS: ApprovalPort = { request: async () => ({ kind: "denied", reason: "answer only" }) };
+  const readTurn = async (botId: string, input: { untrusted: string; taint: TaintSource; question: string }): Promise<string | undefined> => {
+    const bot = await store.get(botId);
+    if (!bot) return undefined;
+    const id = `read-${ports.newId()}`;
+    const release = queue.hold("user");
+    const unmark = markRunning(botId, id);
+    try {
+      const role = roleFor(bot);
+      const session: SessionState = { id, taint: [input.taint], unattended: true };
+      const model = createModelPort(engineAt("user"), profile, [], () => ({
+        language: ports.language(),
+        now: describeNowForModel(ports.now(), ports.timeZone()),
+        clock: { now: ports.now(), timeZone: ports.timeZone() },
+        profile: [],
+        ...(role ? { role } : {}),
+      }));
+      const result = await runTurn({ session, messages: [{ role: "user", content: input.untrusted, untrusted: true }] }, input.question, {
+        model,
+        skills: [],
+        bot: { botId, primary: bot.primary, mode: "ask", grants: [], sources: { sites: [], connectors: [] }, bus: false },
+        prefixCacheKey: `${cacheKeyFor(botId)}:read`,
+        rules: defaultRules(),
+        approvals: NO_APPROVALS,
+        audit,
+        render: async () => renderFor(undefined),
+        now: ports.now,
+        timeZone: ports.timeZone(),
+        newId: ports.newId,
+      });
+      return result.kind === "final" ? result.text : undefined;
+    } finally {
+      unmark();
+      release();
+    }
+  };
+
   // #92: what bots couldn't do alone, as cards in their chats. One card's sheet at a time (spec 6.6), so two bots'
   // suggestions never open two sheets.
-  const cardsStore = createBotCardsStore(sql, ports.now);
   let reviewing = false;
   const cards: Hermit["cards"] = {
     async list(botId) {
-      return (await cardsStore.open(botId)).flatMap((c) => cardView(c) ?? []);
+      const open = await cardsStore.open(botId);
+      const names = open.some((c) => c.kind === "result") ? new Map((await store.list()).map((b) => [b.id, b.name])) : new Map<string, string>();
+      return open.flatMap((c) => cardView(c, (id) => names.get(id)) ?? []);
     },
     async review(cardId) {
       if (reviewing) return "busy";
@@ -1201,6 +1251,16 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
       if (!(await cardsStore.close(card.id, "done"))) return { kind: "gone" };
       return { kind: "opened", sessionId: await api.newChat(card.botId) };
     },
+    read: (cardId, sessionId, question) => readResult({
+      sql, cards: cardsStore, a2a, store, sessions,
+      timeZone: ports.timeZone,
+      language: ports.language,
+      copy: (language, key, vars) => (ports.copy ? ports.copy(language, key, vars) : key),
+      now: ports.now,
+      newId: ports.newId,
+      readTurn,
+    }, cardId, sessionId, question),
+    posted: (botId) => postedResults({ sql, a2a, store }, botId),
   };
 
   const api: Hermit = {

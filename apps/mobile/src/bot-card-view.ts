@@ -8,7 +8,10 @@ export type CardLine =
   | { kind: "suggestion"; id: string; titleKey: string; vars: { name: string }; skillKey: string; whyKey: string; reviewKey: string; dismissKey: string; tainted: boolean }
   | { kind: "note"; id: string; textKey: string; vars: { name: string }; icon: "wallet" | "log-in" };
 
-export function cardLine(card: BotCardView, name: string): CardLine {
+/** A card this row draws: a result card has its own row (ResultCards). */
+export type ActionCardView = Exclude<BotCardView, { kind: "result" }>;
+
+export function cardLine(card: ActionCardView, name: string): CardLine {
   if (card.kind === "suggestion") {
     return {
       kind: "suggestion", id: card.id, titleKey: "HM-BOT-02.suggestion.title", vars: { name }, skillKey: skillName(card.skill),

@@ -69,6 +69,9 @@ export const shots = [
   } }),
   other({ id: "HM-BOT-02", name: "HM-BOT-02 Hermit's first run in Auto (the chip stays in the bar)", route: "chat", variant: "hermit-auto", params: { bot: "hermit" }, file: "bot-chat-hermit-auto-empty" }),
   core({ id: "HM-BOT-02", name: "HM-BOT-02 Bot chat (Precios)", route: "chat", params: { bot: "b1" }, file: "bot-chat-precios" }),
+  // #94: result cards (code's facts only) in the chat that asked, and a bot's own result, quoted and marked, in its chat.
+  core({ id: "HM-BOT-02", name: "HM-BOT-02 Result cards in Hermit's chat", route: "chat", variant: "results", params: { bot: "hermit" }, file: "bot-chat-results" }),
+  core({ id: "HM-BOT-02", name: "HM-BOT-02 A bot's own result, marked, in its chat", route: "chat", variant: "results", params: { bot: "b1" }, file: "bot-chat-results-own" }),
   core({ id: "HM-BOT-02", name: "HM-BOT-02 Bot chat in Don't ask (red chip)", route: "chat", variant: "modes", params: { bot: "b3" }, file: "bot-chat-dontask" }),
   core({ id: "HM-BOT-02", name: "HM-BOT-02 Bot chat with a suggestion card and a payment note (#92)", route: "chat", variant: "cards", params: { bot: "b1" }, file: "bot-chat-cards" }),
   other({ id: "HM-BOT-02", name: "HM-BOT-02 Bot chat in Auto (amber chip)", route: "chat", variant: "modes", params: { bot: "b2" }, file: "bot-chat-auto" }),

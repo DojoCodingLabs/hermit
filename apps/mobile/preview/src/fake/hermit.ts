@@ -2,7 +2,7 @@
 // no database, model or network. `scene.variant` picks a state where one screen has several (locked vault, empty list).
 import { DEFAULT_SPENDING_CAPS, HERMIT_BOT_ID, MAX_BOTS, MAX_BOT_NAME_CHARS, MAX_PINS, MAX_ROLE_CHARS, SKILL_GROUPS, nextRun, normalizeSite, parseRoutine, usdt, WALLET_NETWORK, type Bot, type Money, type PermissionMode, type RoutineRun } from "@hermit/core";
 import type { Recipe } from "@hermit/core";
-import { stepWords, typedWordOk, type BotCardView, type BotChange, type BotProposalView, type BotRefusal, type NewBot, type RosterRow, type RoutineChange, type RoutinePreview, type RoutineView, type WebTaskState } from "@hermit/runtime";
+import { stepWords, typedWordOk, type BotCardView, type BotChange, type PostedResultView, type ResultRead, type BotProposalView, type BotRefusal, type NewBot, type RosterRow, type RoutineChange, type RoutinePreview, type RoutineView, type WebTaskState } from "@hermit/runtime";
 import { scene } from "../scene";
 import { fakeMailSend, fakeMailTurn, fakeSignIn } from "./mail";
 
@@ -621,7 +621,15 @@ let fakeCards: BotCardView[] = v === "cards" ? [
   { id: "k1", botId: "b1", kind: "suggestion", skill: "search_web", tainted: false, createdAt: now - 40 * min },
   { id: "k2", botId: "b1", kind: "suggestion", skill: "read_web", tainted: true, createdAt: now - 20 * min },
   { id: "k3", botId: "b1", kind: "money_note", createdAt: now - 10 * min },
+] : v === "results" ? [
+  // #94, "results": Hermit asked Precios and Recetas; one answered, one didn't finish. Code's facts only.
+  { id: "k4", botId: HERMIT_BOT_ID, kind: "result", fromBotId: "b1", name: "Precios", status: "done", count: 2, at: now - 25 * min, readable: true, createdAt: now - 25 * min },
+  { id: "k5", botId: HERMIT_BOT_ID, kind: "result", fromBotId: "b3", name: "Recetas", status: "failed", count: 0, at: now - 2 * hour, readable: false, createdAt: now - 2 * hour },
 ] : [];
+// #94: Precios's own chat shows the result it wrote for Hermit, quoted and marked as its own.
+const postedOf: Record<string, PostedResultView[]> = v !== "results" ? {} : {
+  b1: [{ id: "t1", by: "Precios", forName: "Hermit", at: now - 25 * min, text: L("La olla de presión baja a 39.990 en la tienda de Lomas, y a 41.500 en la del centro.", "The pressure cooker is down to 39,990 at the Lomas store, and 41,500 downtown.") }],
+};
 const cardsApi = {
   list: (botId?: string) => Promise.resolve(fakeCards.filter((c) => botId === undefined || c.botId === botId)),
   review: ok("declined" as const),
@@ -636,6 +644,12 @@ const cardsApi = {
     fakeCards = fakeCards.filter((c) => c.id !== id);
     return { kind: "opened" as const, sessionId: await freshSession(card.botId) };
   },
+  read: (id: string): Promise<ResultRead> => {
+    if (id !== "k4" || !fakeCards.some((c) => c.id === id)) return Promise.resolve({ kind: "refused", reason: "not_found" });
+    fakeCards = fakeCards.filter((c) => c.id !== id);
+    return Promise.resolve({ kind: "read", answer: L("Precios encontró la olla a 39.990 en Lomas.", "Precios found the cooker at 39,990 in Lomas."), from: "Precios", line: L("Leí el resultado de Precios", "I read Precios's result") });
+  },
+  posted: (botId: string) => Promise.resolve([...(postedOf[botId] ?? [])]),
 };
 
 const modesApi = {

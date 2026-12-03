@@ -53,7 +53,8 @@ const capital = (s: string) => s.charAt(0).toLocaleUpperCase() + s.slice(1);
 /** The day's name in full ("Martes", not "mar", which also reads as March). */
 const weekday = (at: number, locale: string) => capital(new Intl.DateTimeFormat(locale, { weekday: "long" }).format(at));
 
-const timeOf = (at: number, locale: string) => tidy(new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }).format(at));
+/** "9:05 a.m." and "9:05 PM", in the phone's time zone. */
+export const timeOf = (at: number, locale: string) => tidy(new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }).format(at));
 
 const startOf = (t: number) => {
   const d = new Date(t);

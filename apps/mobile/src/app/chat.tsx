@@ -8,13 +8,14 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type Rea
 import { AccessibilityInfo, ActivityIndicator, Alert, Animated, FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View, type ViewStyle } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { HERMIT_BOT_ID, outcomeCopyKey, type Bot, type ChatSummary, type PermissionMode } from "@hermit/core";
-import { chatReducer, continuable, initialChat, inputControl, replyBlocks, spokenAnnouncement, turnAnnouncement, type BotCardView, type ChatItem, type ChatState, type TurnWork } from "@hermit/runtime";
+import { chatReducer, continuable, initialChat, inputControl, replyBlocks, spokenAnnouncement, turnAnnouncement, type BotCardView, type ChatItem, type PostedResultView, type ChatState, type TurnWork } from "@hermit/runtime";
 type Reply = Extract<ChatItem, { kind: "assistant" }>;
 type PaymentReceipt = NonNullable<Reply["receipt"]>;
 import { useAppLock } from "../app-lock";
 import { ApprovalSheet } from "../components/ApprovalSheet";
 import { BotAvatar } from "../components/BotAvatar";
 import { BotCards } from "../components/BotCards";
+import { ResultCards } from "../components/ResultCards";
 import { BotHeader } from "../components/BotHeader";
 import { BotProposalCard } from "../components/BotProposalCard";
 import { ChatMenuSheet } from "../components/ChatMenuSheet";
@@ -26,7 +27,8 @@ import { CrossFade, Reveal, easeLayout, useMotion, usePress } from "../component
 import { distance } from "../motion";
 import { onModelLoading, requestContactsPermission } from "../adapters";
 import { followSession } from "../bot-sessions";
-import { reviewNoteKey } from "../bot-card-view";
+import { reviewNoteKey, type ActionCardView } from "../bot-card-view";
+import { readNoteKey, type ResultCardView } from "../result-card-view";
 import { chatMenuItems } from "../chat-menu";
 import { useHermit } from "../hermit-context";
 import { hasCopy, t } from "../i18n";
@@ -157,14 +159,21 @@ function Chat({ botId }: { botId: string }) {
   const [cards, setCards] = useState<BotCardView[]>([]);
   const [cardBusy, setCardBusy] = useState<string>();
   const [cardNote, setCardNote] = useState<string>();
+  // #94: and the results it wrote for others, quoted and marked as its own.
+  const [posted, setPosted] = useState<PostedResultView[]>([]);
   const loadCards = useCallback(async () => {
     if (!hermit) return;
     try {
-      setCards(await hermit.cards.list(botId));
+      const [list, own] = await Promise.all([hermit.cards.list(botId), hermit.cards.posted(botId)]);
+      setCards(list);
+      setPosted(own);
     } catch {
       setCards([]);
+      setPosted([]);
     }
   }, [hermit, botId]);
+  const actionCards = useMemo(() => cards.filter((c): c is ActionCardView => c.kind !== "result"), [cards]);
+  const resultCards = useMemo(() => cards.filter((c): c is ResultCardView => c.kind === "result"), [cards]);
   useFocusEffect(useCallback(() => void loadCards(), [loadCards]));
   useEffect(() => {
     if (!chat.busy) void loadCards();
@@ -259,6 +268,41 @@ function Chat({ botId }: { botId: string }) {
       endTurn(turn, controller);
     }
   }, [draft, chat.busy, status, sessionId, approvals, motion]);
+
+  // #94, Read: the user asks Hermit about one result. It runs as a turn of its own in the runtime (answer-only, the composer
+  // waits); the chat shows the user's ask and code's line, the history keeps only those, and the answer shows once in the
+  // footer, quoted and marked as drawn from that bot's result. A refused read says so in code's words, never as a model error.
+  const [reading, setReading] = useState<string>();
+  const [readNote, setReadNote] = useState<string>();
+  const [readAnswer, setReadAnswer] = useState<{ answer: string; from: string }>();
+  const readResult = useCallback(async (id: string) => {
+    const card = resultCards.find((c) => c.id === id);
+    if (!card || chat.busy || reading || status.kind !== "ready" || !sessionId) return;
+    const controller = startTurn(turn);
+    if (!controller) return;
+    setReading(id);
+    setReadNote(undefined);
+    setReadAnswer(undefined);
+    const asked = t("HM-BOT-02.result.ask", { name: card.name });
+    try {
+      const read = await status.hermit.cards.read(id, sessionId, asked);
+      if (read.kind === "read") {
+        atEnd.current = true;
+        easeLayout(motion);
+        dispatch({ type: "send", id: nextId(), text: asked, at: Date.now() });
+        dispatch({ type: "finished", id: nextId(), view: { kind: "reply", text: read.line }, at: Date.now() });
+        setReadAnswer({ answer: read.answer, from: read.from });
+      } else {
+        setReadNote(t(readNoteKey(read.reason)));
+      }
+    } catch {
+      setReadNote(t("HM-BOT-02.result.readFailed"));
+    } finally {
+      setReading(undefined);
+      endTurn(turn, controller);
+      await loadCards();
+    }
+  }, [resultCards, chat.busy, reading, status, sessionId, motion, loadCards]);
 
   // Q155, Seguir: only the user's tap starts it (never on its own); it runs like a turn, so the composer's Stop stops
   // it, and the next part streams into the same bubble. The runtime refuses anything but the latest cut reply. A
@@ -362,15 +406,28 @@ function Chat({ botId }: { botId: string }) {
           return <View style={{ marginTop: gap }}>{live ? <Reveal>{bubbleItem}</Reveal> : bubbleItem}</View>;
         }}
         ListFooterComponent={chat.busy ? <LiveSteps chat={chat} seconds={seconds} /> : (
-          <BotCards
-            cards={cards}
-            name={shown.name}
-            {...(cardBusy ? { busy: cardBusy } : {})}
-            {...(cardNote ? { note: cardNote } : {})}
-            onReview={(id) => void reviewCard(id)}
-            onDismiss={(id) => void dismissCard(id)}
-            onOpenNote={(id) => void openNote(id)}
-          />
+          <View>
+            <BotCards
+              cards={actionCards}
+              name={shown.name}
+              {...(cardBusy ? { busy: cardBusy } : {})}
+              {...(cardNote ? { note: cardNote } : {})}
+              onReview={(id) => void reviewCard(id)}
+              onDismiss={(id) => void dismissCard(id)}
+              onOpenNote={(id) => void openNote(id)}
+            />
+            <ResultCards
+              cards={resultCards}
+              posted={posted}
+              {...(readAnswer ? { answer: readAnswer } : {})}
+              {...(reading ? { busy: reading } : {})}
+              {...(readNote ? { note: readNote } : {})}
+              disabled={status.kind !== "ready"}
+              onOpen={(bot) => router.push({ pathname: "/chat", params: { bot } })}
+              onRead={(id) => void readResult(id)}
+              onDismiss={(id) => void dismissCard(id)}
+            />
+          </View>
         )}
         ListEmptyComponent={isHermit ? <Starters disabled={chat.busy || status.kind !== "ready"} onSend={(text) => void send(text)} /> : <FirstWords bot={shown} dark={p.dark} />}
       />

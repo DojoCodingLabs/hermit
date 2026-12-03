@@ -44,9 +44,29 @@ function suggestionOf(card: BotCard): { skill: string; args: Record<string, unkn
   return { skill, args: args as Record<string, unknown>, argsHash: hash, ...(typeof taintKind === "string" ? { taintKind: taintKind as TaintSource["kind"] } : {}) };
 }
 
-/** The chat's view of a card: code's facts only, never the arguments or the bot's words. */
-export function cardView(card: BotCard): BotCardView | undefined {
+/** What a result card holds (#94): code's values only, never the bot's words. Undefined when it isn't a whole one. */
+export function resultOf(card: BotCard): { taskId: string; fromBotId: string; status: "done" | "failed"; count: number; at: number } | undefined {
+  const { source, taskId, fromBotId, status, count, at } = card.fields;
+  if (card.kind !== "result" || source !== "handoff" || typeof taskId !== "string" || typeof fromBotId !== "string") return undefined;
+  if ((status !== "done" && status !== "failed") || typeof count !== "number" || typeof at !== "number") return undefined;
+  return { taskId, fromBotId, status, count, at };
+}
+
+/**
+ * The chat's view of a card: code's facts only, never the arguments or the bot's words. `nameOf`: a bot's name on the
+ * roster now; a result from a bot that is gone has no view.
+ */
+export function cardView(card: BotCard, nameOf: (botId: string) => string | undefined = () => undefined): BotCardView | undefined {
   if (card.kind === "money_note" || card.kind === "login_note") return { id: card.id, botId: card.botId, kind: card.kind, createdAt: card.createdAt };
+  if (card.kind === "result") {
+    const r = resultOf(card);
+    const name = r && nameOf(r.fromBotId);
+    if (!r || name === undefined) return undefined;
+    return {
+      id: card.id, botId: card.botId, kind: "result", fromBotId: r.fromBotId, name, status: r.status, count: r.count, at: r.at,
+      readable: r.status === "done" && r.count > 0, createdAt: card.createdAt,
+    };
+  }
   const s = suggestionOf(card);
   if (!s) return undefined;
   return { id: card.id, botId: card.botId, kind: "suggestion", skill: s.skill, tainted: s.taintKind !== undefined, createdAt: card.createdAt };

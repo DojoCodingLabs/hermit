@@ -1,4 +1,4 @@
-import { agentCard, MAX_A2A_HOPS, type A2aStore, type AgentCard, type Bot, type PermissionMode, type ReadKind, type SkillDef, type Task, type TaskState } from "@hermit/core";
+import { agentCard, MAX_A2A_HOPS, type A2aStore, type AgentCard, type Bot, type BotCardsStore, type PermissionMode, type ReadKind, type SkillDef, type Task, type TaskState } from "@hermit/core";
 import type { AuditSink, SkillResult, SkillRuntime } from "@hermit/agent";
 import { messageBotDef, replyToBotDef } from "@hermit/skills";
 import type { AloneTurnInput, AloneTurnResult } from "./alone-turns.ts";
@@ -72,6 +72,13 @@ export interface HandoffDeps {
   /** Code's words in the language of `userText` (the setting's when it says nothing). Without it the model words them. */
   say?(key: string, userText: string, vars?: Record<string, string>): string;
   checks?: readonly HandoffCheck[];
+  /**
+   * #94: where a handoff's result is kept, as a `result` card in the sender's chat, when the task ends (answered or
+   * failed; a task passed on leaves none). Without it, nothing is kept.
+   */
+  cards?: BotCardsStore;
+  /** The sender's latest chat, for a card whose sending session isn't known. */
+  latestSession?(botId: string): Promise<string | undefined>;
 }
 
 /** One turn the bus skills run in. */
@@ -143,6 +150,8 @@ export function createHandoffs(deps: HandoffDeps): Handoffs {
    * the model's arguments. Delivery reads it once; a task without one (none is delivered after a restart) counts as Ask.
    */
   const senderModes = new Map<string, PermissionMode>();
+  /** #94: the session each submitted task was sent from, so its result card lands in that chat. */
+  const senderSessions = new Map<string, string>();
 
   const log = (task: Pick<Task, "id" | "senderBotId" | "receiverBotId">, reason: string) =>
     deps.audit.append({ ts: deps.now(), sessionId: task.senderBotId, event: "a2a", reason, bot: task.receiverBotId, task: task.id });
@@ -198,6 +207,7 @@ export function createHandoffs(deps: HandoffDeps): Handoffs {
         kinds: [...(ctx.session.reads ?? [])],
       });
       senderModes.set(created.id, turn.mode);
+      senderSessions.set(created.id, ctx.session.id);
       await log(created, "a2a.submitted");
       schedule(created.id);
       state.ended = "forwarded";
@@ -261,6 +271,22 @@ export function createHandoffs(deps: HandoffDeps): Handoffs {
       turnStates.set(taskId, state);
       const senderMode = senderModes.get(taskId) ?? "ask";
       senderModes.delete(taskId);
+      const sentFrom = senderSessions.get(taskId);
+      senderSessions.delete(taskId);
+      /**
+       * #94 (#79 point 3): the result card, written as the task ends, with code's values only: the task, the bot that
+       * answered, done or failed, how many results, when. Never the bot's words.
+       */
+      const keepCard = async (status: "done" | "failed") => {
+        if (!deps.cards) return;
+        const count = status === "done" ? ((await deps.a2a.get(taskId))?.artifacts.length ?? 0) : 0;
+        const sessionId = sentFrom ?? (await deps.latestSession?.(task.senderBotId)) ?? "";
+        await deps.cards.add({
+          id: deps.newId(), botId: task.senderBotId, sessionId, kind: "result",
+          fields: { source: "handoff", taskId, fromBotId: task.receiverBotId, status, count, at: deps.now() },
+          kinds: turn?.reads ?? [],
+        });
+      };
       let turn: AloneTurnResult | undefined;
       try {
         turn = await deps.runAlone(task.receiverBotId, { kind: "handoff", fromBotId: task.senderBotId, text, reads, taskId, senderMode });
@@ -271,10 +297,16 @@ export function createHandoffs(deps: HandoffDeps): Handoffs {
       }
 
       const now = await deps.a2a.get(taskId);
-      if (!now || now.status.state !== "TASK_STATE_WORKING") return out(now?.status.state ?? "TASK_STATE_FAILED", turn);
+      if (!now || now.status.state !== "TASK_STATE_WORKING") {
+        // reply_to_bot closed it in the turn: that answer is the result.
+        if (now?.status.state === "TASK_STATE_COMPLETED" && state.ended === "replied") await keepCard("done");
+        return out(now?.status.state ?? "TASK_STATE_FAILED", turn);
+      }
       const close = async (next: "TASK_STATE_COMPLETED" | "TASK_STATE_FAILED", reason: string, logged: string) => {
         await deps.a2a.setState(taskId, next, { reason });
         await log(task, logged);
+        // Passed on to another bot: no card here, that bot's task is the result.
+        if (reason !== "handoff.forwarded") await keepCard(next === "TASK_STATE_COMPLETED" ? "done" : "failed");
         return out(next, turn);
       };
       if (!turn) return close("TASK_STATE_FAILED", "handoff.error", "a2a.failed");

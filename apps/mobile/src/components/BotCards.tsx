@@ -3,8 +3,7 @@
 // approval sheet, Dismiss closes it. A money or login note has no button that pays or logs in; tapping it opens a new
 // chat with the bot, where you ask in your own words (Q206). Every word is code's (cardLine).
 import { Pressable, View } from "react-native";
-import type { BotCardView } from "@hermit/runtime";
-import { cardLine } from "../bot-card-view";
+import { cardLine, type ActionCardView } from "../bot-card-view";
 import { t } from "../i18n";
 import { s } from "../theme";
 import { usePalette } from "../use-palette";
@@ -12,7 +11,7 @@ import { Icon } from "./Icon";
 import { Badge, Btn, Card, Note, T } from "./kit";
 
 export function BotCards({ cards, name, busy, note, onReview, onDismiss, onOpenNote }: {
-  cards: readonly BotCardView[];
+  cards: readonly ActionCardView[];
   name: string;
   /** The card whose sheet is open, if any: every card waits for it. */
   busy?: string;

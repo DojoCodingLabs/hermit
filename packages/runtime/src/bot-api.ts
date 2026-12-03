@@ -83,7 +83,12 @@ export interface HermitBots {
  */
 export type BotCardView =
   | { id: string; botId: string; kind: "suggestion"; skill: string; tainted: boolean; createdAt: number }
-  | { id: string; botId: string; kind: "money_note" | "login_note"; createdAt: number };
+  | { id: string; botId: string; kind: "money_note" | "login_note"; createdAt: number }
+  /**
+   * #94: another bot's result, in the chat of the bot that asked: the bot that answered (`name` from the roster), done
+   * or failed, how many results, and when it ended. Never its words; `readable` when Hermit can read them on request.
+   */
+  | { id: string; botId: string; kind: "result"; fromBotId: string; name: string; status: "done" | "failed"; count: number; at: number; readable: boolean; createdAt: number };
 /**
  * Review's outcome. done: approved and it ran. declined: not approved (the card stays). refused: it can't be done
  * anymore (its arguments changed, the bot lost the permission, or the rules block it now), nothing ran. failed: it ran
@@ -98,7 +103,36 @@ export interface HermitCards {
   dismiss(cardId: string): Promise<boolean>;
   /** A money or login note: closes it and starts a new chat with its bot, where the user asks in their own words. */
   openNote(cardId: string): Promise<{ kind: "opened"; sessionId: string } | { kind: "gone" }>;
+  /**
+   * #94: the user asked Hermit about a result card in `sessionId`'s chat. An answer-only turn reads it; the chat keeps
+   * only code's line, and the card closes.
+   */
+  read(cardId: string, sessionId: string, question?: string): Promise<ResultRead>;
+  /** #94: the results a bot wrote for others, newest first, for its own chat, quoted and marked as its own. */
+  posted(botId: string): Promise<PostedResultView[]>;
 }
+
+/** A result a bot wrote, shown only in its own chat, quoted and marked as its own. */
+export interface PostedResultView {
+  /** The task's id. */
+  id: string;
+  /** The bot that wrote it. */
+  by: string;
+  /** The bot it answered. */
+  forName: string;
+  at: number;
+  /** The bot's own words. */
+  text: string;
+}
+
+/**
+ * Reading a result. read: `answer` is the reading turn's words, drawn from `from`'s result, for the chat to show once,
+ * marked as such; the chat keeps `line` (code's) in its place. refused: not_found (no such open card in this chat, or its
+ * task is gone), not_readable (it failed, or holds no words), no_answer (the reading turn gave no answer; the card stays).
+ */
+export type ResultRead =
+  | { kind: "read"; answer: string; from: string; line: string }
+  | { kind: "refused"; reason: "not_found" | "not_readable" | "no_answer" };
 
 export type ModeChange = "set" | "word_mismatch" | "fingerprint_declined" | "not_found";
 export interface HermitModes {

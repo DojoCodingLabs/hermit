@@ -219,9 +219,17 @@ export async function runTurn(
     events.push(e);
     deps.onEvent?.(e);
   };
-  const emitBlocked = (skill: string, reason: string, extra: { followUp?: PolicyDecision["followUp"]; code?: SignedBlockCode } = {}) => {
+  const emitBlocked = (
+    skill: string,
+    reason: string,
+    extra: { followUp?: PolicyDecision["followUp"]; code?: SignedBlockCode; call?: { args: Record<string, unknown>; argsHash: string } } = {},
+  ) => {
     emit({ kind: "blocked", skill, reason, ...(extra.code ? { code: extra.code } : {}) });
-    deps.onBlocked?.({ skill, reason, ...(extra.followUp ? { followUp: extra.followUp } : {}), ...(extra.code ? { code: extra.code } : {}) });
+    deps.onBlocked?.({
+      skill, reason, ...(extra.followUp ? { followUp: extra.followUp } : {}), ...(extra.code ? { code: extra.code } : {}),
+      // #92: a step that waits as a suggestion is kept with the exact arguments the cage decided on, and their hash.
+      ...(extra.followUp === "suggestion" && extra.call ? { args: extra.call.args, argsHash: extra.call.argsHash } : {}),
+    });
   };
   // Every id names exactly one skill: a second one (an installed connector or MCP tool named like a built-in) would
   // silently replace it in this map, so the turn refuses to start instead (SL-55 review).
@@ -420,7 +428,7 @@ export async function runTurn(
     };
     if (decision.effect === "deny") {
       didNotRun();
-      emitBlocked(def.id, decision.reason, decision.followUp ? { followUp: decision.followUp } : {});
+      emitBlocked(def.id, decision.reason, decision.followUp ? { followUp: decision.followUp, call } : {});
       messages.push({ role: "tool", content: `Blocked: ${decision.reason}` });
       continue;
     }

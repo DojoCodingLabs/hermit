@@ -70,6 +70,7 @@ export const shots = [
   other({ id: "HM-BOT-02", name: "HM-BOT-02 Hermit's first run in Auto (the chip stays in the bar)", route: "chat", variant: "hermit-auto", params: { bot: "hermit" }, file: "bot-chat-hermit-auto-empty" }),
   core({ id: "HM-BOT-02", name: "HM-BOT-02 Bot chat (Precios)", route: "chat", params: { bot: "b1" }, file: "bot-chat-precios" }),
   core({ id: "HM-BOT-02", name: "HM-BOT-02 Bot chat in Don't ask (red chip)", route: "chat", variant: "modes", params: { bot: "b3" }, file: "bot-chat-dontask" }),
+  core({ id: "HM-BOT-02", name: "HM-BOT-02 Bot chat with a suggestion card and a payment note (#92)", route: "chat", variant: "cards", params: { bot: "b1" }, file: "bot-chat-cards" }),
   other({ id: "HM-BOT-02", name: "HM-BOT-02 Bot chat in Auto (amber chip)", route: "chat", variant: "modes", params: { bot: "b2" }, file: "bot-chat-auto" }),
   other({ id: "HM-BOT-02", name: "HM-BOT-02 Bot chat, nothing said yet", route: "chat", variant: "bot-empty", params: { bot: "b1" }, file: "bot-chat-empty" }),
   other({ id: "HM-BOT-02", name: "HM-BOT-02 Bot chat, the menu", route: "chat", params: { bot: "b1" }, file: "bot-chat-menu", act: async (page) => { await page.getByLabel(/^(Abrir el menú|Open the menu)$/).first().click({ timeout: 5000 }); await page.waitForTimeout(600); } }),

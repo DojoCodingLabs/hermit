@@ -2,7 +2,7 @@
 // no database, model or network. `scene.variant` picks a state where one screen has several (locked vault, empty list).
 import { DEFAULT_SPENDING_CAPS, HERMIT_BOT_ID, MAX_BOTS, MAX_BOT_NAME_CHARS, MAX_PINS, MAX_ROLE_CHARS, SKILL_GROUPS, nextRun, normalizeSite, parseRoutine, usdt, WALLET_NETWORK, type Bot, type Money, type PermissionMode, type RoutineRun } from "@hermit/core";
 import type { Recipe } from "@hermit/core";
-import { stepWords, typedWordOk, type BotChange, type BotProposalView, type BotRefusal, type NewBot, type RosterRow, type RoutineChange, type RoutinePreview, type RoutineView, type WebTaskState } from "@hermit/runtime";
+import { stepWords, typedWordOk, type BotCardView, type BotChange, type BotProposalView, type BotRefusal, type NewBot, type RosterRow, type RoutineChange, type RoutinePreview, type RoutineView, type WebTaskState } from "@hermit/runtime";
 import { scene } from "../scene";
 import { fakeMailSend, fakeMailTurn, fakeSignIn } from "./mail";
 
@@ -615,6 +615,29 @@ const botsApi = {
   },
   routineRuns: (id: string) => Promise.resolve([...(routineRuns[id] ?? [])]),
 };
+// #92, "cards": what Precios couldn't do alone waits under its chat: a search it prepared, a page it would read after
+// reading another site (marked), and a payment, which is only a note. Code's words only; the times are made up.
+let fakeCards: BotCardView[] = v === "cards" ? [
+  { id: "k1", botId: "b1", kind: "suggestion", skill: "search_web", tainted: false, createdAt: now - 40 * min },
+  { id: "k2", botId: "b1", kind: "suggestion", skill: "read_web", tainted: true, createdAt: now - 20 * min },
+  { id: "k3", botId: "b1", kind: "money_note", createdAt: now - 10 * min },
+] : [];
+const cardsApi = {
+  list: (botId?: string) => Promise.resolve(fakeCards.filter((c) => botId === undefined || c.botId === botId)),
+  review: ok("declined" as const),
+  dismiss: (id: string) => {
+    const had = fakeCards.some((c) => c.id === id);
+    fakeCards = fakeCards.filter((c) => c.id !== id);
+    return Promise.resolve(had);
+  },
+  openNote: async (id: string) => {
+    const card = fakeCards.find((c) => c.id === id);
+    if (!card) return { kind: "gone" as const };
+    fakeCards = fakeCards.filter((c) => c.id !== id);
+    return { kind: "opened" as const, sessionId: await freshSession(card.botId) };
+  },
+};
+
 const modesApi = {
   global: ok<PermissionMode>(globalMode),
   of: (botId: string) => Promise.resolve(byId(botId) ? botMode(byId(botId)!) : globalMode),
@@ -626,6 +649,7 @@ export const fakeHermit = {
   init: ok(undefined),
   bots: botsApi,
   modes: modesApi,
+  cards: cardsApi,
   startSession: ok("s1"),
   resumeSession: (botId?: string) => Promise.resolve(sessionOf.get(botId ?? HERMIT_BOT_ID) ?? `s-${botId}-0`),
   newChat: (botId: string) => freshSession(botId),

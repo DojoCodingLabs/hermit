@@ -76,6 +76,30 @@ export interface HermitBots {
   routineRuns(id: string): Promise<RoutineRun[]>;
 }
 
+/**
+ * #92 (spec 6.4, Q206): a card in a bot's chat, as the screens show it. Code's facts only: the skill a suggestion would
+ * run (named by the app's copy), whether the run that made it had read others' text, and when; a money or login note
+ * says only which it is. Never the arguments, never the bot's words.
+ */
+export type BotCardView =
+  | { id: string; botId: string; kind: "suggestion"; skill: string; tainted: boolean; createdAt: number }
+  | { id: string; botId: string; kind: "money_note" | "login_note"; createdAt: number };
+/**
+ * Review's outcome. done: approved and it ran. declined: not approved (the card stays). refused: it can't be done
+ * anymore (its arguments changed, the bot lost the permission, or the rules block it now), nothing ran. failed: it ran
+ * and failed. gone: already acted on or dismissed. busy: another card's sheet is open.
+ */
+export type CardReview = "done" | "declined" | "refused" | "failed" | "gone" | "busy";
+export interface HermitCards {
+  /** Open cards, oldest first: one bot's for its chat, or every bot's for Hermit's report. */
+  list(botId?: string): Promise<BotCardView[]>;
+  /** A suggestion through the normal sheet, in the user's own turn; one sheet at a time. A note never runs anything. */
+  review(cardId: string): Promise<CardReview>;
+  dismiss(cardId: string): Promise<boolean>;
+  /** A money or login note: closes it and starts a new chat with its bot, where the user asks in their own words. */
+  openNote(cardId: string): Promise<{ kind: "opened"; sessionId: string } | { kind: "gone" }>;
+}
+
 export type ModeChange = "set" | "word_mismatch" | "fingerprint_declined" | "not_found";
 export interface HermitModes {
   global(): Promise<PermissionMode>;
@@ -88,6 +112,8 @@ export interface HermitModes {
 export interface HermitBotsApi {
   bots: HermitBots;
   modes: HermitModes;
+  /** #92: the cards in bots' chats. */
+  cards: HermitCards;
   startSession(opts?: { attended?: boolean; botId?: string }): Promise<string>;
   /** Hermit's when absent. */
   resumeSession(botId?: string): Promise<string>;

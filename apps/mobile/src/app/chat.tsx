@@ -8,12 +8,13 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type Rea
 import { AccessibilityInfo, ActivityIndicator, Alert, Animated, FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View, type ViewStyle } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { HERMIT_BOT_ID, outcomeCopyKey, type Bot, type ChatSummary, type PermissionMode } from "@hermit/core";
-import { chatReducer, continuable, initialChat, inputControl, replyBlocks, spokenAnnouncement, turnAnnouncement, type ChatItem, type ChatState, type TurnWork } from "@hermit/runtime";
+import { chatReducer, continuable, initialChat, inputControl, replyBlocks, spokenAnnouncement, turnAnnouncement, type BotCardView, type ChatItem, type ChatState, type TurnWork } from "@hermit/runtime";
 type Reply = Extract<ChatItem, { kind: "assistant" }>;
 type PaymentReceipt = NonNullable<Reply["receipt"]>;
 import { useAppLock } from "../app-lock";
 import { ApprovalSheet } from "../components/ApprovalSheet";
 import { BotAvatar } from "../components/BotAvatar";
+import { BotCards } from "../components/BotCards";
 import { BotHeader } from "../components/BotHeader";
 import { BotProposalCard } from "../components/BotProposalCard";
 import { ChatMenuSheet } from "../components/ChatMenuSheet";
@@ -25,6 +26,7 @@ import { CrossFade, Reveal, easeLayout, useMotion, usePress } from "../component
 import { distance } from "../motion";
 import { onModelLoading, requestContactsPermission } from "../adapters";
 import { followSession } from "../bot-sessions";
+import { reviewNoteKey } from "../bot-card-view";
 import { chatMenuItems } from "../chat-menu";
 import { useHermit } from "../hermit-context";
 import { hasCopy, t } from "../i18n";
@@ -149,6 +151,59 @@ function Chat({ botId }: { botId: string }) {
     };
   }, [menuOpen, hermit, botId, sessionId]);
   useEffect(() => onModelLoading((loading) => dispatch({ type: "model", loading })), []);
+
+  // #92: what this bot couldn't do alone, as cards under its chat. Read when the chat comes back in front and after each
+  // turn; Review opens the normal sheet in the user's own turn, one card at a time.
+  const [cards, setCards] = useState<BotCardView[]>([]);
+  const [cardBusy, setCardBusy] = useState<string>();
+  const [cardNote, setCardNote] = useState<string>();
+  const loadCards = useCallback(async () => {
+    if (!hermit) return;
+    try {
+      setCards(await hermit.cards.list(botId));
+    } catch {
+      setCards([]);
+    }
+  }, [hermit, botId]);
+  useFocusEffect(useCallback(() => void loadCards(), [loadCards]));
+  useEffect(() => {
+    if (!chat.busy) void loadCards();
+  }, [chat.busy, loadCards]);
+  const reviewCard = useCallback(async (id: string) => {
+    if (!hermit || cardBusy) return;
+    setCardBusy(id);
+    setCardNote(undefined);
+    try {
+      const key = reviewNoteKey(await hermit.cards.review(id));
+      setCardNote(key ? t(key) : undefined);
+    } catch {
+      setCardNote(t("HM-BOT-02.suggestion.failed"));
+    } finally {
+      setCardBusy(undefined);
+      await loadCards();
+    }
+  }, [hermit, cardBusy, loadCards]);
+  const dismissCard = useCallback(async (id: string) => {
+    if (!hermit) return;
+    setCardNote(undefined);
+    await hermit.cards.dismiss(id).catch(() => false);
+    await loadCards();
+  }, [hermit, loadCards]);
+  // A money or login note: a new chat with this bot, where the user asks in their own words (Q206).
+  const openNote = useCallback(async (id: string) => {
+    if (!hermit || !sessions) return;
+    setCardNote(undefined);
+    try {
+      const opened = await hermit.cards.openNote(id);
+      if (opened.kind === "opened") {
+        sessions.use(botId, opened.sessionId);
+        setSessionId(opened.sessionId);
+      }
+    } catch {
+      Alert.alert(t("HM-BOT-02.newFailed"));
+    }
+    await loadCards();
+  }, [hermit, sessions, botId, loadCards]);
 
   // The running turn's stop switch (US-CHAT-06): aborting it cancels generation and closes any open sheet as denied.
   const turn = useRef<AbortController | undefined>(undefined);
@@ -306,7 +361,17 @@ function Chat({ botId }: { botId: string }) {
           const bubbleItem = <Bubble item={item} tail={tail} {...(chat.busy ? {} : { onChoose: (text: string) => void send(text) })} {...(item.id === goingOn ? { onContinue: () => void goOn(item.id) } : {})} />;
           return <View style={{ marginTop: gap }}>{live ? <Reveal>{bubbleItem}</Reveal> : bubbleItem}</View>;
         }}
-        ListFooterComponent={chat.busy ? <LiveSteps chat={chat} seconds={seconds} /> : undefined}
+        ListFooterComponent={chat.busy ? <LiveSteps chat={chat} seconds={seconds} /> : (
+          <BotCards
+            cards={cards}
+            name={shown.name}
+            {...(cardBusy ? { busy: cardBusy } : {})}
+            {...(cardNote ? { note: cardNote } : {})}
+            onReview={(id) => void reviewCard(id)}
+            onDismiss={(id) => void dismissCard(id)}
+            onOpenNote={(id) => void openNote(id)}
+          />
+        )}
         ListEmptyComponent={isHermit ? <Starters disabled={chat.busy || status.kind !== "ready"} onSend={(text) => void send(text)} /> : <FirstWords bot={shown} dark={p.dark} />}
       />
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}>

@@ -1,6 +1,6 @@
 import { cacheKeyFor, type BotPorts, type BotProposalView, type HermitBotsApi, type RunPriority } from "./bot-api.ts";
 import {
-  argsHash, calendarChoice, createA2aStore, createBotsStore, createEventLog, createRoutinesStore, createHostCounter, createMemory, createMessageStore, createReminders, createSessions, createVaultStore, describeNowForModel, loginIndex, migrate,
+  argsHash, calendarChoice, createA2aStore, createBotCardsStore, createBotsStore, createEventLog, createRoutinesStore, createHostCounter, createMemory, createMessageStore, createReminders, createSessions, createVaultStore, describeNowForModel, loginIndex, migrate,
   ReminderError, searchProvider, skillId, type SkillId,
   type ApprovalKeyPort, type OneTimeCodePort, type ApprovalOutcome, type ApprovalPort, type CalendarChoice, type CalendarPort, type ContactsPort, type HostCount, type MailRenderContext, type Memory, type MessageStore,
   type IntentLauncherPort, type NotifierPort, type Outcome, type Reminder, type ReplySenderPort, type SearchProvider, type SignerPort, type SqlPort, type StopSignal,
@@ -35,6 +35,7 @@ import { createBotsApi, isModeSetting } from "./bots.ts";
 import { createBotProposals, createBotRuntime } from "./bot-proposals.ts";
 import { runAloneTurn, type AloneTurnInput, type AloneTurnLive, type AloneTurnResult } from "./alone-turns.ts";
 import { createHandoffs, type HandoffDelivery } from "./handoffs.ts";
+import { cardView, reviewCard } from "./suggestion-cards.ts";
 
 /**
  * The phone's composition root for the first win. The app supplies adapters for each port;
@@ -1159,10 +1160,54 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
     return ports.mailRender ? { ...withSearch, mail: await ports.mailRender() } : withSearch;
   };
 
+  // #92: what bots couldn't do alone, as cards in their chats. One card's sheet at a time (spec 6.6), so two bots'
+  // suggestions never open two sheets.
+  const cardsStore = createBotCardsStore(sql, ports.now);
+  let reviewing = false;
+  const cards: Hermit["cards"] = {
+    async list(botId) {
+      return (await cardsStore.open(botId)).flatMap((c) => cardView(c) ?? []);
+    },
+    async review(cardId) {
+      if (reviewing) return "busy";
+      reviewing = true;
+      try {
+        return await reviewCard({
+          cards: cardsStore,
+          audit,
+          cage: async (botId) => (await turnFor(botId)).cage,
+          // The built-in skills, as the user's own turn has them, with the bot's notes. The cage decides on the bot's
+          // grants; a skill it doesn't hold is denied there, in code's words.
+          skills: async (botId) => {
+            const provider = ports.web ? searchProvider(await settings.get("search.provider")) : undefined;
+            return skills({ engine: engineAt("user"), notes: memory.forBot(botId), onPage: () => {}, provider });
+          },
+          approvals: ports.approvals,
+          render: async () => renderFor(ports.web ? searchProvider(await settings.get("search.provider")) : undefined),
+          rules: payments ? withPay(defaultRules()) : defaultRules(),
+          now: ports.now,
+          newId: ports.newId,
+          markRunning,
+          ...(ports.verifyApproval ? { verifyApproval: ports.verifyApproval } : {}),
+        }, cardId);
+      } finally {
+        reviewing = false;
+      }
+    },
+    dismiss: (cardId) => cardsStore.close(cardId, "dismissed"),
+    async openNote(cardId) {
+      const card = await cardsStore.get(cardId);
+      if (!card || (card.kind !== "money_note" && card.kind !== "login_note")) return { kind: "gone" };
+      if (!(await cardsStore.close(card.id, "done"))) return { kind: "gone" };
+      return { kind: "opened", sessionId: await api.newChat(card.botId) };
+    },
+  };
+
   const api: Hermit = {
     messages,
     bots: botsApi.bots,
     modes: botsApi.modes,
+    cards,
     async init() {
       await migrate(sql);
       // The autofill service's index follows the profile, also after an erase or an update (best effort).
@@ -1581,6 +1626,7 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
           onBlockedEvent: async (sessionId, skill) => {
             await events.record({ name: "EVT-CAGE-01", sessionId, props: { skill } });
           },
+          cards: cardsStore,
         },
         botId,
         input,

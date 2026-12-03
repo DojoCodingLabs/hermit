@@ -3,7 +3,7 @@ import {
   type AuditSink, type LoopDeps, type PeopleDeps, type SignedBlockCode, type SkillRuntime, type StepEvent, type TurnResult,
 } from "@hermit/agent";
 import { holds, stricterMode, withPay, defaultRules, type PolicyDecision } from "@hermit/cage";
-import type { ApprovalPort, PermissionMode, ReadKind, RenderContext, Sessions, SessionState, SkillDef, StopSignal, TaintSource } from "@hermit/core";
+import type { ApprovalPort, BotCardsStore, PermissionMode, ReadKind, RenderContext, Sessions, SessionState, SkillDef, StopSignal, TaintSource } from "@hermit/core";
 import type { CompletionEngine } from "@hermit/model";
 import type { BotTurn } from "./bot-turns.ts";
 import type { RunPriority } from "./bot-api.ts";
@@ -84,6 +84,48 @@ export interface AloneTurnDeps {
   now(): number;
   newId(): string;
   onBlockedEvent?(sessionId: string, skill: string): Promise<void>;
+  /** #92: where what the turn couldn't do alone is kept, as cards in the bot's chat. Without it, nothing is kept. */
+  cards?: BotCardsStore;
+}
+
+/** A step the cage turned into a follow-up, as it stood when it was blocked. */
+interface FollowUp {
+  skill: string;
+  followUp: "suggestion" | "money_note";
+  args?: Record<string, unknown>;
+  argsHash?: string;
+  taintKind?: TaintSource["kind"];
+  reads: ReadKind[];
+}
+
+/**
+ * #92 (spec 6.4, Q206): one card per distinct step. A suggestion keeps the skill, its exact arguments and hash, and what
+ * tainted the run; a payment or a login keeps only that it was one, never its amount, payee, site or arguments.
+ */
+async function keepCards(
+  cards: BotCardsStore,
+  ctx: { botId: string; sessionId: string; newId(): string; risk(skill: string): string | undefined },
+  followUps: readonly FollowUp[],
+): Promise<void> {
+  const seen = new Set<string>();
+  for (const f of followUps) {
+    if (f.followUp === "money_note") {
+      const kind = ctx.risk(f.skill) === "credential" ? "login_note" : "money_note";
+      if (seen.has(kind)) continue;
+      seen.add(kind);
+      await cards.add({ id: ctx.newId(), botId: ctx.botId, sessionId: ctx.sessionId, kind, fields: {}, kinds: [] });
+      continue;
+    }
+    if (!f.args || !f.argsHash) continue;
+    const key = `${f.skill}:${f.argsHash}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    await cards.add({
+      id: ctx.newId(), botId: ctx.botId, sessionId: ctx.sessionId, kind: "suggestion",
+      fields: { skill: f.skill, args: f.args, argsHash: f.argsHash, ...(f.taintKind ? { taintKind: f.taintKind } : {}) },
+      kinds: f.reads,
+    });
+  }
 }
 
 const NEVER_APPROVE: ApprovalPort = {
@@ -229,6 +271,7 @@ export async function runAloneTurn(
     });
     const peopleDeps = deps.peopleFor(turn);
     const blocked: BlockedFollowUp[] = [];
+    const followUps: FollowUp[] = [];
     const executed: Array<{ skill: string; ok: boolean }> = [];
 
     const result = await runTurn({ session, messages: [] }, prepared.userText, {
@@ -246,8 +289,18 @@ export async function runAloneTurn(
       signal: budget.signal,
       ...(prepared.untrustedPrompt !== undefined ? { untrustedPrompt: prepared.untrustedPrompt } : {}),
       ...(peopleDeps ? { people: peopleDeps } : {}),
-      onBlocked: (entry: { skill: string; reason: string; followUp?: PolicyDecision["followUp"]; code?: SignedBlockCode }) => {
-        blocked.push(entry);
+      onBlocked: (entry: {
+        skill: string; reason: string; followUp?: PolicyDecision["followUp"]; code?: SignedBlockCode; args?: Record<string, unknown>; argsHash?: string;
+      }) => {
+        const { args, argsHash, ...seen } = entry;
+        blocked.push(seen);
+        if (entry.followUp) {
+          const taintKind = session.taint.at(-1)?.kind;
+          followUps.push({
+            skill: entry.skill, followUp: entry.followUp, ...(args && argsHash ? { args, argsHash } : {}),
+            ...(taintKind ? { taintKind } : {}), reads: [...(session.reads ?? [])],
+          });
+        }
       },
       onEvent: (e) => {
         if (e.kind === "executed") executed.push({ skill: e.skill, ok: e.ok });
@@ -260,6 +313,10 @@ export async function runAloneTurn(
     }
     if (deps.onBlockedEvent) {
       for (const b of blocked) await deps.onBlockedEvent(sessionId, b.skill);
+    }
+    if (deps.cards && followUps.length) {
+      const risks = new Map(built.skills.map((r) => [r.def.id as string, r.def.risk as string]));
+      await keepCards(deps.cards, { botId, sessionId, newId: deps.newId, risk: (skill) => risks.get(skill) }, followUps);
     }
 
     return toOutcome(result, session, {

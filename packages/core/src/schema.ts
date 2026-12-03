@@ -323,6 +323,27 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX IF NOT EXISTS routine_runs_by_routine ON routine_runs (routine_id, started_at);
       ALTER TABLE audit ADD COLUMN routine_id TEXT;`,
   },
+  {
+    // BOT-W2 (#79 slot 20, spec 6.4 and 6.6): the cards in a bot's chat. `fields` holds code's values only (a suggestion's
+    // skill, exact arguments and their hash, and the taint kind; nothing for a money or login note), never the bot's
+    // words. `kinds` is what the run that made the card had read. A card stays `open` until acted on or dismissed.
+    id: 20,
+    name: "bot_cards",
+    slice: "BOT-W2",
+    sql: `
+      CREATE TABLE IF NOT EXISTS bot_cards (
+        id TEXT PRIMARY KEY,
+        bot_id TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('suggestion', 'result', 'money_note', 'login_note', 'handoff_fold', 'routine_fold', 'check_in')),
+        fields TEXT NOT NULL DEFAULT '{}',
+        status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'done', 'dismissed', 'expired')),
+        kinds TEXT NOT NULL DEFAULT '' CHECK (kinds IN ('', 'private', 'web', 'private,web')),
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS bot_cards_by_bot ON bot_cards (bot_id, status, created_at);
+      CREATE INDEX IF NOT EXISTS bot_cards_by_session ON bot_cards (session_id);`,
+  },
 ];
 
 /** Applies every migration not yet recorded, each in its own transaction. Returns the ids it applied. */

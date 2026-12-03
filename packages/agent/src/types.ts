@@ -209,8 +209,14 @@ export interface LoopDeps {
    * `userText === ""`, so the model reads the input while `decide` keeps seeing empty `userText`.
    */
   untrustedPrompt?: string;
-  /** Called alongside each blocked step with any cage `followUp` ("suggestion" or "money_note"). */
-  onBlocked?(entry: { skill: string; reason: string; followUp?: PolicyDecision["followUp"]; code?: SignedBlockCode }): void;
+  /**
+   * Called alongside each blocked step with any cage `followUp` ("suggestion" or "money_note"). A suggestion comes with
+   * the exact arguments the cage decided on and their hash (#92); a money note never carries them.
+   */
+  onBlocked?(entry: {
+    skill: string; reason: string; followUp?: PolicyDecision["followUp"]; code?: SignedBlockCode;
+    args?: Record<string, unknown>; argsHash?: string;
+  }): void;
 }
 
 /**

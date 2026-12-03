@@ -207,6 +207,7 @@ export function createBotsStore(sql: SqlPort, now: () => number = Date.now): Bot
       await sql.transaction(async (tx) => {
         const bot = await require(tx, id);
         if (bot.primary) throw new BotError("primary", "Hermit can't be deleted.");
+        await tx.exec("DELETE FROM bot_cards WHERE bot_id = ? OR session_id IN (SELECT id FROM sessions WHERE bot_id = ?)", [id, id]);
         await tx.exec("DELETE FROM chat_turns WHERE session_id IN (SELECT id FROM sessions WHERE bot_id = ?)", [id]);
         await tx.exec("DELETE FROM sessions WHERE bot_id = ?", [id]);
         await tx.exec(

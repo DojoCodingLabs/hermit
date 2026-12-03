@@ -38,7 +38,7 @@ describe("migration 19 (routines)", () => {
   test("a database at migration 18 applies only 19: routines, routine_runs and audit.routine_id", async () => {
     const db = nodeSql();
     await migrate(db, MIGRATIONS.filter((m) => m.id <= 18));
-    expect(await migrate(db)).toEqual([19]);
+    expect(await migrate(db, MIGRATIONS.filter((m) => m.id <= 19))).toEqual([19]);
     const tables = (await db.query<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")).map((t) => t.name);
     expect(tables).toEqual(expect.arrayContaining(["routines", "routine_runs"]));
     expect((await db.query<{ name: string }>("PRAGMA table_info(audit)")).map((c) => c.name)).toContain("routine_id");

@@ -8,7 +8,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { AccessibilityInfo, View } from "react-native";
 import { HERMIT_BOT_ID, MAX_ROUTINES_PER_BOT, type Bot, type MemoryCursor, type Note as Fact, type PermissionMode, type RoutineRun } from "@hermit/core";
-import type { RoutineRefusal, RoutineView } from "@hermit/runtime";
+import type { RoutineProposalView, RoutineRefusal, RoutineView } from "@hermit/runtime";
 import { capBotName, formNeedsFingerprint, formPatch, formProblems, fromBot, noteActions, settingsResult, type BotForm } from "../bot-form-view";
 import { forgetBotCaches } from "../adapters";
 import { BotAvatar } from "../components/BotAvatar";
@@ -32,7 +32,7 @@ export default function BotSettings() {
   const { status } = useHermit();
   const hermit = status.kind === "ready" ? status.hermit : undefined;
   const sessions = status.kind === "ready" ? status.sessions : undefined;
-  const { bot: param } = useLocalSearchParams<{ bot?: string }>();
+  const { bot: param, routineOffer } = useLocalSearchParams<{ bot?: string; routineOffer?: string }>();
   const botId = typeof param === "string" && param ? param : HERMIT_BOT_ID;
   const [screen, setScreen] = useState<Screen>({ kind: "loading" });
   const [globalMode, setGlobalMode] = useState<PermissionMode>("ask");
@@ -50,6 +50,15 @@ export default function BotSettings() {
   const [routineRefused, setRoutineRefused] = useState<RoutineRefusal>();
   const [testing, setTesting] = useState<string>();
   const [runsOf, setRunsOf] = useState<{ routine: RoutineView; runs: RoutineRun[] }>();
+  // #98: Edit on a routine card: the bot's offer, its words in the field until it is saved. Saved through the offer, so
+  // its own words keep the offer's trust (an untrusted draft stays untrusted); words changed by hand are the user's.
+  // Read once: an offer that expires while the field is open is refused as gone, never saved as typed words.
+  const [offer, setOffer] = useState<RoutineProposalView>();
+  useEffect(() => {
+    if (!hermit || typeof routineOffer !== "string" || !routineOffer) return;
+    const found = hermit.bots.routineProposal(routineOffer);
+    if (found?.botId === botId) setOffer(found);
+  }, [hermit, routineOffer, botId]);
 
   const load = useCallback(async () => {
     if (!hermit) return;
@@ -371,10 +380,17 @@ export default function BotSettings() {
               {routineRefused ? <Notice text={t(routineRefusalKey(routineRefused))} tone="bad" /> : null}
               <Label style={{ marginTop: 0 }}>{t("HM-BOT-04.routineAdd")}</Label>
               <RoutineComposer
+                key={offer?.offerId ?? "new"}
                 preview={(words) => hermit!.bots.previewRoutine(words)}
-                onSave={(words) => routineChange(() => hermit!.bots.addRoutine(bot.id, words))}
+                onSave={async (words) => {
+                  if (!offer) return routineChange(() => hermit!.bots.addRoutine(bot.id, words));
+                  const saved = await routineChange(() => hermit!.bots.createRoutine(offer.offerId, { words }));
+                  if (saved) setOffer(undefined);
+                  return saved;
+                }}
                 busy={busy}
                 full={routines.length >= MAX_ROUTINES_PER_BOT}
+                {...(offer ? { initial: offer.words } : {})}
               />
             </View>
           )}

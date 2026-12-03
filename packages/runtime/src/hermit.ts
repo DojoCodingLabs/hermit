@@ -1,4 +1,4 @@
-import { cacheKeyFor, type BotPorts, type BotProposalView, type HermitBotsApi, type RunPriority } from "./bot-api.ts";
+import { cacheKeyFor, type BotPorts, type BotProposalView, type HermitBotsApi, type RoutineProposalView, type RunPriority } from "./bot-api.ts";
 import {
   argsHash, BOT_BATTERY_MEASUREMENT, calendarChoice, createA2aStore, createGroupsStore, createBotCardsStore, createBotDays, createBotsStore, createEventLog, createRoutinesStore, createHostCounter, createMemory, createMessageStore, createReminders, createSessions, createVaultStore, describeNowForModel, loginIndex, migrate,
   ReminderError, searchProvider, skillId, type SkillId,
@@ -34,6 +34,7 @@ import { createRunQueue, queuedEngine, timedQueue, type RunQueue } from "./run-q
 import { botMenu, cageFor, roleFor, type BotTurn } from "./bot-turns.ts";
 import { createBotsApi, isModeSetting } from "./bots.ts";
 import { createBotProposals, createBotRuntime } from "./bot-proposals.ts";
+import { createRoutineProposals, proposeRoutineRuntime } from "./routine-proposals.ts";
 import { keepCards, runAloneTurn, type AloneTurnInput, type AloneTurnLive, type AloneTurnResult, type FollowUp } from "./alone-turns.ts";
 import { createGroups, type MemberOutcome } from "./groups.ts";
 import { createHandoffs, type Handoffs } from "./handoffs.ts";
@@ -212,8 +213,10 @@ export type TurnView = (
    * words, and Seguir is not offered again.
    * `botProposal` (multi-bot, Task 12): Hermit proposed a bot. The chat draws its card from these typed fields; Create
    * goes through `bots.create` with its offer id, and a tainted one offers only Review (HM-BOT-03).
+   * `routineProposal` (#98): the bot proposed a routine for itself. The chat draws its card from the offer; Create goes
+   * through `bots.createRoutine` with its offer id, and a tainted one says so and is stored untrusted.
    */
-  | { kind: "reply"; text: string; page?: WebPageRef; offer?: "contacts"; connect?: { request: string; offerId: string }; webTask?: WebOffer; receipt?: PaymentReceipt; mail?: MailScreen; cut?: true; stopped?: true; nothingMore?: true; botProposal?: BotProposalView }
+  | { kind: "reply"; text: string; page?: WebPageRef; offer?: "contacts"; connect?: { request: string; offerId: string }; webTask?: WebOffer; receipt?: PaymentReceipt; mail?: MailScreen; cut?: true; stopped?: true; nothingMore?: true; botProposal?: BotProposalView; routineProposal?: RoutineProposalView }
   /** `choices`: tappable answers; a tap sends its `text` as the user's own message (PDR-028). */
   | { kind: "question"; text: string; choices?: Choice[]; offer?: "contacts" }
   /** `afterAction` (stopped only): an action that changes something had finished before the stop. */
@@ -527,6 +530,8 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
   // Multi-bot (Task 12): Hermit's bot proposals, in memory by a one-time id, each with the next unused shell. The card's
   // Create and HM-BOT-03 reach them through the bots API, which uses an offer once and keeps a tainted one for the review.
   const proposals = createBotProposals({ newId: ports.newId, nextLook: () => store.nextLook(), now: ports.now, mode: () => botsApi.modes.global() });
+  // #98: the routines bots propose for themselves in their chats, in memory by a one-time id, until the card's Create.
+  const routineProposals = createRoutineProposals({ newId: ports.newId, now: ports.now, timeZone: ports.timeZone });
   // Multi-bot (Task 11): HM-BOT-01 to 04 and Settings. A reset clears through clearConversation (F-M14); a bot is busy
   // while a turn of it runs; the fingerprint is the app's, its prompt in the app's language.
   const botsApi = createBotsApi({
@@ -542,6 +547,7 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
     ...(ports.bots ? { confirm: (prompt: string) => ports.bots!.confirm(prompt) } : {}),
     ...(ports.copy ? { say: (key: string) => ports.copy!(ports.language(), key) } : {}),
     proposals,
+    routineProposals,
     // #97: a bot's routines, and the alone turn their Test runs.
     routines,
     runAlone: (botId, input) => api.runAlone(botId, input),
@@ -678,6 +684,10 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
   const proposalSay = answerWords ? (key: string, said: string) => answerWords.copy(answerWords.language(said), key) : undefined;
   const botProposal = (turn: { onBotProposal?(view: BotProposalView): void }): SkillRuntime[] =>
     proposalSay && turn.onBotProposal ? [createBotRuntime(proposals, proposalSay, turn.onBotProposal)] : [];
+  // #98 (decided in #80): propose_routine, every bot's for itself, code setting the bot. Only the chat's own attended
+  // turns get it, which show the card; alone turns, the night shift and Seguir never do. With the copy only.
+  const routineProposal = (botId: string, onOffer: (view: RoutineProposalView) => void): SkillRuntime[] =>
+    proposalSay ? [proposeRoutineRuntime({ botId, proposals: routineProposals, say: proposalSay, onOffer, now: ports.now, timeZone: ports.timeZone })] : [];
 
   // Multi-bot wave 2 (#90, spec 6.3, 6.5): handoffs on the in-process A2A bus. "Bots can message each other" is the
   // permission (#80): on by default, and read again when a message_bot runs. Code resolves the name, runs its checks,
@@ -1563,6 +1573,9 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
       let connectThisTurn: { request: string; offerId: string } | undefined;
       // Task 12: the card Hermit's create_bot offered this turn, for the reply's view.
       let proposalThisTurn: BotProposalView | undefined;
+      // #98: the routine card this bot's propose_routine offered this turn.
+      let routineThisTurn: RoutineProposalView | undefined;
+      const routineSkills = routineProposal(botId, (v) => (routineThisTurn = v)).filter((r) => held(r.def));
       const provider = ports.web ? searchProvider(await settings.get("search.provider")) : undefined;
       const known = approvedDomains.get(sessionId);
       if (known) session.approvedDomains = [...known];
@@ -1582,7 +1595,8 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
       const taken = new Set<string>([...menu, ...extra.map((x) => (x.mcp ?? x.connector)!.def)].map((d) => d.id as string));
       const recipeSkills = webTasks ? (await webTasks.turnSkills(text, (o) => (webThisTurn = o))).filter((r) => !taken.has(r.def.id) && held(r.def)) : [];
       const result = await runTurn({ session, messages: history }, text, {
-        model: portFor(turn, engine, [...extra.map((x) => (x.mcp ?? x.connector)!.def), ...recipeSkills.map((r) => r.def)]),
+        // #98: propose_routine joins the bot's fixed menu in its own chat (not a per-turn extra, which would turn off long answers).
+        model: portFor(routineSkills.length ? { ...turn, menu: [...turn.menu, ...routineSkills.map((r) => r.def)] } : turn, engine, [...extra.map((x) => (x.mcp ?? x.connector)!.def), ...recipeSkills.map((r) => r.def)]),
         skills: [
           ...skills({ engine, notes: memory.forBot(botId), ...(signal ? { signal } : {}), onPage: (p) => (pageThisTurn = p), provider, onConnect: (r) => (connectThisTurn = { request: r, offerId: connectors!.offer(r) }), onBotProposal: (v) => (proposalThisTurn = v) }),
           ...mcpRuntimes(mcpSkills, { engine, language: webLanguage(text), ...(signal ? { signal } : {}) }),
@@ -1591,6 +1605,7 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
           ...(payments ? [await payments.runtime()] : []),
           ...merchantTurn({ engine, ...(signal ? { signal } : {}), onPage: (p) => (pageThisTurn = p) }),
           ...handoffs.runtimes({ botId, mode: turn.cage.mode }),
+          ...routineSkills,
         ].filter((r) => held(r.def, r.source)),
         // The bot's grants, sources and mode settle every decision, and its cache key goes with every call (spec 6.4, 6.6).
         bot: turn.cage,
@@ -1656,7 +1671,7 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
       const mailRan = [...result.events].reverse().find((e): e is Extract<StepEvent, { kind: "executed" }> => e.kind === "executed" && e.ok && Object.hasOwn(MAIL_SCREENS, e.skill));
       const mailLink = mailRan ? { mail: MAIL_SCREENS[mailRan.skill]! } : {};
       const base: TurnView =
-        result.kind === "final" ? { kind: "reply", text: result.text, ...(result.receipt ? { receipt: result.receipt } : {}), ...(pageThisTurn ? { page: { id: pageThisTurn.id, title: pageThisTurn.title, domain: pageThisTurn.domain } } : {}), ...(connectThisTurn ? { connect: connectThisTurn } : {}), ...(webThisTurn ? { webTask: webThisTurn } : {}), ...(proposalThisTurn ? { botProposal: proposalThisTurn } : {}), ...mailLink, ...offered, ...(result.cut ? { cut: true as const } : {}) }
+        result.kind === "final" ? { kind: "reply", text: result.text, ...(result.receipt ? { receipt: result.receipt } : {}), ...(pageThisTurn ? { page: { id: pageThisTurn.id, title: pageThisTurn.title, domain: pageThisTurn.domain } } : {}), ...(connectThisTurn ? { connect: connectThisTurn } : {}), ...(webThisTurn ? { webTask: webThisTurn } : {}), ...(proposalThisTurn ? { botProposal: proposalThisTurn } : {}), ...(routineThisTurn ? { routineProposal: routineThisTurn } : {}), ...mailLink, ...offered, ...(result.cut ? { cut: true as const } : {}) }
         : result.kind === "needs_user" ? { kind: "question", text: result.question, ...(result.choices?.length ? { choices: result.choices } : {}), ...offered }
         : kept ? { kind: "reply", text: kept, cut: true, stopped: true }
         : result.kind === "stopped" ? { kind: "outcome", outcome: "stopped", ...(result.afterAction ? { afterAction: true as const } : {}) }

@@ -16,7 +16,7 @@ describe("the tier table (spec 6.4.1): risk tiers are code, never the model's ca
       open_whatsapp_chat: "apps:medium", compose_sms: "apps:medium", compose_email: "apps:medium", dial: "apps:medium",
       navigate: "apps:medium", share: "apps:medium", set_alarm: "apps:medium", add_contact: "apps:medium",
       pay: "wallet_pay:high", pay_merchant: "wallet_pay:high", connect_service: "-:low", create_bot: "-:low",
-      message_bot: "-:low", reply_to_bot: "-:low",
+      message_bot: "-:low", reply_to_bot: "-:low", propose_routine: "-:low",
     });
   });
 

@@ -10,6 +10,7 @@ import {
   type RoutineChange, type RoutineRefusal, type RoutineRunReason, type RoutineView,
 } from "./bot-api.ts";
 import type { AloneTurnInput, AloneTurnResult } from "./alone-turns.ts";
+import type { RoutineProposals } from "./routine-proposals.ts";
 import type { Hermit, SettingKey } from "./hermit.ts";
 
 /**
@@ -47,6 +48,8 @@ export interface BotsApiDeps {
   proposals?: BotProposals;
   /** #102: an alone turn of that bot is running (a handoff, a routine or a Test), for the roster's Working. */
   working?(botId: string): boolean;
+  /** #98: the routines bots proposed in their chats. Without them no offer exists, and an `offerId` is gone. */
+  routineProposals?: RoutineProposals;
   /** Routines (#97): their rows, and the alone turn a Test runs. */
   routines: RoutinesStore;
   runAlone(botId: string, input: AloneTurnInput): Promise<AloneTurnResult>;
@@ -119,6 +122,8 @@ function storeRefusal(err: unknown): BotChange {
 
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+/** Spaces folded and ends trimmed, as the routines store keeps words. */
+const cleanWords = (words: string) => words.trim().replace(/\s+/g, " ");
 const routineRefused = (reason: RoutineRefusal): RoutineChange => ({ kind: "refused", reason });
 
 /** The routines store's refusals are the API's; a trust error is a bug in the caller, so it throws. */
@@ -148,6 +153,8 @@ export function createBotsApi(deps: BotsApiDeps): { bots: HermitBots; modes: Her
   const { store } = deps;
   /** Offers a create is using right now: a second create from the same offer finds it gone. */
   const using = new Set<string>();
+  /** #98: routine offers a Create is using right now: a second Create from the same card finds it gone. */
+  const routineOffersInUse = new Set<string>();
 
   /**
    * One row per change, by the id of the bot it changed, also as the entry's `bot` (inside the signed hash), so HM-ACT-01
@@ -464,6 +471,35 @@ export function createBotsApi(deps: BotsApiDeps): { bots: HermitBots; modes: Her
         routine = await deps.routines.add({ id: deps.newId(), botId, words, trust: "typed" });
       } catch (err) {
         return routineRefusal(err);
+      }
+      await logRoutine(routine, "routine.added");
+      return { kind: "done", routine: await view(routine) };
+    },
+
+    routineProposal: (offerId) => deps.routineProposals?.peek(offerId),
+
+    async createRoutine(offerId, opts = {}) {
+      const offer = deps.routineProposals?.peek(offerId);
+      if (!offer || routineOffersInUse.has(offerId)) return routineRefused("offer_gone");
+      // Spec 7, #80 point 4: the offer's own words count as the user's once confirmed on the card, unless drafted after
+      // others' text; words the user changed by hand on Edit are the user's own.
+      const own = opts.words === undefined || cleanWords(opts.words) === cleanWords(offer.words);
+      const trusted = own
+        ? offer.tainted ? { trust: "untrusted" as const, taintKind: offer.taintKind ?? "web" } : { trust: "confirmed" as const }
+        : { trust: "typed" as const };
+      routineOffersInUse.add(offerId);
+      let routine: Routine;
+      try {
+        routine = await deps.routines.add({ id: deps.newId(), botId: offer.botId, words: own ? offer.words : opts.words!, ...trusted });
+        // Used up only now, so a refusal (the 50, words that don't read) can try again; one gone by now makes none.
+        if (!deps.routineProposals?.claim(offerId)) {
+          await deps.routines.remove(routine.id);
+          return routineRefused("offer_gone");
+        }
+      } catch (err) {
+        return routineRefusal(err);
+      } finally {
+        routineOffersInUse.delete(offerId);
       }
       await logRoutine(routine, "routine.added");
       return { kind: "done", routine: await view(routine) };

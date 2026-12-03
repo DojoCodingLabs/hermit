@@ -204,6 +204,12 @@ export const shots = [
     await typeRoutine({ "es-419": "Los viernes junta los cupones", en: "On Fridays gather the coupons" })(page);
   } }),
   core({ id: "HM-CHAT-01", name: "HM-CHAT-01 A bot proposal card", route: "chat", variant: "proposal", params: (lang) => ({ bot: "hermit", say: lang === "en" ? "Make me a bot that compares prices" : "Créame un bot que compare precios" }), wait: 1800, file: "bot-proposal-card" }),
+  core({ id: "HM-CHAT-01", name: "HM-CHAT-01 A routine proposal card in a bot's chat (#98)", route: "chat", variant: "routine-proposal", params: (lang) => ({ bot: "b1", say: lang === "en" ? "Check moka pot prices every hour" : "Revisa los precios de cafeteras cada hora" }), wait: 1800, file: "routine-proposal-card" }),
+  core({ id: "HM-CHAT-01", name: "HM-CHAT-01 A routine proposal card drafted after reading outside text (#98)", route: "chat", variant: "routine-proposal-tainted", params: (lang) => ({ bot: "b1", say: lang === "en" ? "Look for deals on that page every day at 8" : "Busca ofertas en esa página todos los días a las 8" }), wait: 1800, file: "routine-proposal-card-tainted" }),
+  core({ id: "HM-BOT-04", name: "HM-BOT-04 Edit from a routine proposal card: its words in the field (#98)", route: "bot-settings", params: { bot: "b1", routineOffer: "ro1" }, file: "routine-proposal-edit", act: async (page) => {
+    await page.getByText(/^(Guardar rutina|Save routine)$/).first().scrollIntoViewIfNeeded({ timeout: 5000 });
+    await page.waitForTimeout(400);
+  } }),
   other({ id: "HM-CHAT-01", name: "HM-CHAT-01 A bot proposal card, drafted after reading outside text (only Review)", route: "chat", variant: "proposal-tainted", params: (lang) => ({ bot: "hermit", say: lang === "en" ? "Set up a bot for that page" : "Arma un bot para esa página" }), wait: 1800, file: "bot-proposal-card-tainted" }),
   core({ id: "HM-CHAT-01", name: "Chat, a kept conversation", route: "index", mockup: "chat-conversation" }),
   core({ id: "HM-CHAT-01", name: "Chat, first run (empty)", route: "index", variant: "empty", mockup: "chat-empty" }),

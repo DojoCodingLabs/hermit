@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { connectSkill, createBotDef, firstWinSkills, intentSkills, mailSkillDefs, messageBotDef, payDef, payMerchantDef, webSkills } from "@hermit/skills";
+import { connectSkill, createBotDef, firstWinSkills, intentSkills, mailSkillDefs, messageBotDef, payDef, payMerchantDef, proposeRoutineDef, webSkills } from "@hermit/skills";
 import { EXAMPLE_BANK } from "../src/example-bank.ts";
 import { narrowMenu, planIntents, REPLY_COMMAND_WORDS, routeIntent } from "../src/intent-hints.ts";
 
@@ -520,5 +520,56 @@ describe("message_bot (#90): handing work to another bot routes to it, by the na
     for (const text of ["¿qué hizo Viajes ayer?", "Viajes me ayudó mucho", "recuérdame mañana a las 9 hablar con Recetas"]) {
       expect(routeIntent(text, withBus, TEAM).skills.map((s) => s.id), text).not.toEqual(["message_bot"]);
     }
+  });
+});
+
+describe("propose_routine (#98): work on a schedule code can read routes to it, and reminders stay reminders", () => {
+  const CLOCK = { now: Date.UTC(2026, 10, 12, 15), timeZone: "America/Costa_Rica" };
+  const withRoutine = [...firstWinSkills, ...webSkills, ...mailSkillDefs, ...intentSkills, createBotDef, proposeRoutineDef];
+  const withoutRoutine = withRoutine.filter((s) => s.id !== "propose_routine");
+  const toRoutine = (text: string) => expect(routeIntent(text, withRoutine, CLOCK)).toMatchObject({ skills: [{ id: "propose_routine" }], force: true });
+
+  test.each([
+    "revisa los precios cada hora",
+    "revisa mi bandeja cada mañana",
+    "todos los días a las 8 búscame noticias de tecnología",
+    "fijate cada hora si bajó el vuelo",
+    "cada 2 horas mira el precio del boleto a Lisboa",
+    "de lunes a viernes a las 9 resume mis correos",
+    "los fines de semana a las 10 busca planes para la familia",
+    "check prices every hour",
+    "every morning, check my inbox",
+    "every Friday, summarize my week",
+    "look for cheap flights to Lisbon every day at 8",
+    "on weekdays at 9 read the headlines",
+  ])("routes to propose_routine: %s", (text) => toRoutine(text));
+
+  test.each([
+    ["recuérdame mañana a las 8 llamar al banco", ["remind"]],
+    ["recuérdame todos los días a las 8 tomar la pastilla", ["remind"]],
+    ["remind me every morning to drink water", ["remind"]],
+    ["remind me on Monday at 9 to call Ana", ["remind"]],
+    ["pon una alarma todos los días a las 7", ["set_alarm"]],
+    ["anota que los lunes tengo yoga", ["remember"]],
+  ])("a reminder, an alarm or a note keeps its route: %s", (text, expected) => {
+    expect(routeIntent(text, withRoutine, CLOCK).skills.map((s) => s.id)).toEqual(expected);
+  });
+
+  test.each([
+    "¿qué tengo todos los lunes?",
+    "what do I have every Monday?",
+    "check prices on Monday",
+    "revisa los precios mañana a las 8",
+    "¿cada cuánto revisas los precios?",
+    "hazme un bot que revise los precios cada hora",
+  ])("a question, a one-off day or a new bot isn't a routine: %s", (text) => {
+    expect(routeIntent(text, withRoutine, CLOCK).skills.map((s) => s.id)).not.toEqual(["propose_routine"]);
+  });
+
+  test("without propose_routine on the menu, the words route as before", () => {
+    const route = (text: string, offered: typeof withRoutine) => routeIntent(text, offered, CLOCK).skills.map((s) => s.id as string);
+    expect(route("revisa mi bandeja cada mañana", withoutRoutine)).toEqual(["mail_list"]);
+    expect(route("check prices every hour", withoutRoutine)).not.toContain("propose_routine");
+    expect(route("recuérdame mañana a las 8 llamar al banco", withRoutine)).toEqual(route("recuérdame mañana a las 8 llamar al banco", withoutRoutine));
   });
 });

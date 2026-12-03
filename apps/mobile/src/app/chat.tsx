@@ -18,6 +18,7 @@ import { ResultCards } from "../components/ResultCards";
 import { HandoffFolds, HandoffThreadSheet } from "../components/HandoffFolds";
 import { BotHeader } from "../components/BotHeader";
 import { BotProposalCard } from "../components/BotProposalCard";
+import { RoutineProposalCard } from "../components/RoutineProposalCard";
 import { ChatMenuSheet } from "../components/ChatMenuSheet";
 import { Icon, type IconName } from "../components/Icon";
 import { Badge, Btn, Group, Label, LinkText, Row, Stage, T, Tile, typeStyle, WholeAddress } from "../components/kit";
@@ -888,6 +889,10 @@ function Bubble({ item, onChoose, tail, onContinue }: { item: ChatItem; onChoose
           {item.kind === "assistant" && item.botProposal ? (
             // HM-BOT-03: Hermit's proposal as a card the app draws (code's labels, the proposal's fields as data).
             <BotProposalCard proposal={item.botProposal} />
+          ) : null}
+          {item.kind === "assistant" && item.routineProposal ? (
+            // #98: the bot's routine offer as a card the app draws (code's labels and rule, the instruction quoted).
+            <RoutineProposalCard proposal={item.routineProposal} />
           ) : null}
           {item.kind === "assistant" && item.mail ? (
             // SL-48 and SL-49: the emails this answer used, the search results, or the draft, from the app's mail data.

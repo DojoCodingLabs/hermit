@@ -2,7 +2,7 @@
 // no database, model or network. `scene.variant` picks a state where one screen has several (locked vault, empty list).
 import { DEFAULT_SPENDING_CAPS, HERMIT_BOT_ID, MAX_BOTS, MAX_BOT_NAME_CHARS, MAX_PINS, MAX_ROLE_CHARS, SKILL_GROUPS, nextRun, normalizeSite, parseRoutine, usdt, WALLET_NETWORK, type Bot, type Money, type PermissionMode, type RoutineRun } from "@hermit/core";
 import type { Recipe } from "@hermit/core";
-import { stepWords, typedWordOk, type BotCardView, type BotChange, type HandoffFoldView, type HandoffThreadView, type PostedResultView, type ResultRead, type BotProposalView, type BotRefusal, type GroupEntry, type GroupView, type NewBot, type RosterRow, type RoutineChange, type RoutinePreview, type RoutineView, type WebTaskState } from "@hermit/runtime";
+import { stepWords, typedWordOk, type BotCardView, type BotChange, type HandoffFoldView, type HandoffThreadView, type PostedResultView, type ResultRead, type BotProposalView, type BotRefusal, type RoutineProposalView, type GroupEntry, type GroupView, type NewBot, type RosterRow, type RoutineChange, type RoutinePreview, type RoutineView, type WebTaskState } from "@hermit/runtime";
 import { scene } from "../scene";
 import { fakeMailSend, fakeMailTurn, fakeSignIn } from "./mail";
 
@@ -82,6 +82,13 @@ async function send(_session: string, _text: string, live?: { onToken?(t: string
     ev({ kind: "picked", skill: "pay" });
     ev({ kind: "blocked", skill: "pay", reason: "over_per_payment" });
     return { kind: "reply", text: L("Eso pasa tu límite de 25.00 USD₮ por pago, así que no puedo enviarlo. No se envió nada. Subir el límite no lo envía después; vuelve a pedirlo.", "That's over your 25.00 USD₮ per-payment cap, so I can't send it. Nothing was sent. Raising the cap won't send it later; ask again.") };
+  }
+  // #98 (HM-CHAT-01): a bot proposes a routine for itself; the card is drawn by the app from the offer.
+  if (v === "routine-proposal" || v === "routine-proposal-tainted") {
+    ev({ kind: "picked", skill: "propose_routine" });
+    ev({ kind: "executed", skill: "propose_routine", ok: true });
+    const offer = routineOffers[v === "routine-proposal" ? "ro1" : "ro2"]!;
+    return { kind: "reply", text: L(offer.tainted ? "Armé esta rutina después de leer texto de otras personas. Si la creas, sus palabras no abren nada por sí solas." : "Te propongo esta rutina. No se crea nada hasta que toques Crear.", offer.tainted ? "I drafted this routine after reading other people's text. If you create it, its words unlock nothing on their own." : "Here's the routine I'd set up. Nothing is created until you tap Create."), routineProposal: offer, ...(offer.tainted ? { tainted: true } : {}) };
   }
   // HM-CHAT-01: Hermit proposes a bot; the card is drawn by the app from the proposal's fields.
   if (v === "proposal" || v === "proposal-tainted") {
@@ -511,6 +518,11 @@ const routinesOf: Record<string, RoutineView[]> = v === "empty" ? {} : {
   ],
 };
 let routineN = 3;
+// #98: routines bots proposed in their chats: ro1 an ordinary one, ro2 drafted after reading a page (tainted).
+const routineOffers: Record<string, RoutineProposalView> = {
+  ro1: { offerId: "ro1", botId: "b1", instruction: L("Revisa los precios de cafeteras italianas en MercadoLibre", "Check moka pot prices on MercadoLibre"), words: L("Revisa los precios de cafeteras italianas en MercadoLibre cada hora", "Check moka pot prices on MercadoLibre every hour"), rule: { kind: "every_minutes", minutes: 60 }, nextAt: nextRun({ kind: "every_minutes", minutes: 60 }, now, { timeZone: zone, charging: false }), tainted: false },
+  ro2: { offerId: "ro2", botId: "b1", instruction: L("Busca ofertas en la página y guarda las mejores", "Look for deals on the page and keep the best ones"), words: L("Busca ofertas en la página y guarda las mejores todos los días a las 8", "Look for deals on the page and keep the best ones every day at 8"), rule: { kind: "daily", hour: 8, minute: 0 }, nextAt: nextRun({ kind: "daily", hour: 8, minute: 0 }, now, { timeZone: zone, charging: false }), tainted: true, taintKind: "web" },
+};
 const findRoutine = (id: string) => Object.values(routinesOf).flat().find((r) => r.id === id);
 const previewRoutine = (words: string): RoutinePreview => {
   const parsed = parseRoutine(words);
@@ -599,6 +611,17 @@ const botsApi = {
   shareNote: ok(true),
   deleteNote: ok(true),
   routines: (botId: string) => Promise.resolve([...(routinesOf[botId] ?? [])]),
+  routineProposal: (offerId: string) => routineOffers[offerId],
+  // The runtime's rule, kept short: the offer's own words keep its trust, words changed by hand are typed; one use.
+  createRoutine: (offerId: string, opts?: { words?: string }) => {
+    const offer = routineOffers[offerId];
+    if (!offer) return Promise.resolve<RoutineChange>({ kind: "refused", reason: "offer_gone" });
+    const own = opts?.words === undefined || opts.words.trim() === offer.words;
+    const made = routine(`r${++routineN}`, offer.botId, own ? offer.words : opts!.words!.trim(), { trust: own ? (offer.tainted ? "untrusted" : "confirmed") : "typed" });
+    (routinesOf[offer.botId] ??= []).push(made);
+    delete routineOffers[offerId];
+    return Promise.resolve<RoutineChange>({ kind: "done", routine: made });
+  },
   previewRoutine,
   addRoutine: (botId: string, words: string) => {
     const p = previewRoutine(words);

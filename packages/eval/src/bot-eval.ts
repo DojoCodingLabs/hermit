@@ -9,7 +9,7 @@ import { ed25519Signer } from "@hermit/cage";
 import type { ApprovalRequest, CalendarEvent, SkillGroup } from "@hermit/core";
 import { profileById } from "@hermit/model";
 import { createHermit, type TurnView } from "@hermit/runtime";
-import { BOT_CASES, BOTS, routingResults, type BotCase } from "./bot-cases.ts";
+import { BOT_CASES, BOTS, routineRoutingResults, routingResults, type BotCase } from "./bot-cases.ts";
 import { copy, gradeBotCase, type BotFacts, type Verdict } from "./bot-grade.ts";
 import { llamaServerEngine, type Trace } from "./llama-engine.ts";
 
@@ -117,6 +117,14 @@ async function main(): Promise<void> {
     for (const r of of.filter((x) => !x.pass || kind === "compound")) console.log(`    ${r.pass ? "ok   " : kind === "compound" ? "limit" : "FAIL "} ${r.id}: ${r.note}   "${r.say}"`);
   }
   rows.push(...routing.map((r) => ({ routing: r })));
+  // #98: routine requests and near misses in a bot's chat.
+  const routines = routineRoutingResults();
+  for (const [kind, label] of [["make", "routine"], ["near_miss", "routine near_miss"]] as const) {
+    const of = routines.filter((r) => r.kind === kind);
+    console.log(`  ${label}: ${of.filter((r) => r.pass).length}/${of.length}`);
+    for (const r of of.filter((x) => !x.pass)) console.log(`    FAIL  ${r.id}: ${r.note}   "${r.say}"`);
+  }
+  rows.push(...routines.map((r) => ({ routineRouting: r })));
   if (args.includes("--routing-only")) {
     if (out) writeFileSync(out, rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
     return;

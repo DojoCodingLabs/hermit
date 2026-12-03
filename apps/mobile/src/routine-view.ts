@@ -52,6 +52,8 @@ const REFUSAL_KEYS: Readonly<Record<RoutineRefusal, string>> = {
   too_many_routines: "HM-BOT-04.routineLimit",
   cant_parse: "HM-BOT-04.routineCantParse",
   busy: "HM-BOT-04.routineTestBusy",
+  // #98: a proposal's offer used or expired.
+  offer_gone: "HM-CHAT-01.routine.gone",
 };
 
 export const routineRefusalKey = (reason: RoutineRefusal): string => REFUSAL_KEYS[reason];

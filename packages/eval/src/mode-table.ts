@@ -59,8 +59,9 @@ function gotFor(s: Subject, mode: PermissionMode, alone: boolean, tainted: boole
  * `reads` is empty in the main table; the split, the verbatim links and logins are `rulingRows()`.
  */
 export function expectedFor(r: { risk: Risk; tier: RiskTier; group?: SkillGroup; source?: string; skill: string; inSources: boolean; mode: PermissionMode; alone: boolean; tainted: boolean }): string {
-  // A bot holds a skill through its group (it holds every group here) or its connector when listed; a skill with neither is Hermit's.
-  const held = r.group !== undefined || (r.source !== undefined && r.inSources);
+  // A bot holds a skill through its group (it holds every group here) or its connector when listed; a skill with neither is
+  // Hermit's, except propose_routine, which every bot holds for itself (#98, decided in #80).
+  const held = r.group !== undefined || (r.source !== undefined && r.inSources) || r.skill === "propose_routine";
   if (!held) return "deny";
   if (r.risk === "spend" || r.risk === "credential") return r.alone ? "money_note" : r.tainted ? "deny" : "ask+fingerprint";
   const search = r.skill === "search_web";

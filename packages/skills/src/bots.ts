@@ -1,4 +1,4 @@
-import { MAX_BOT_NAME_CHARS, MAX_ROLE_CHARS, RESERVED_GROUPS, SKILL_GROUPS, skillId, type AgentCard, type JsonSchema, type SkillDef, type SkillGroup } from "@hermit/core";
+import { MAX_BOT_NAME_CHARS, MAX_ROLE_CHARS, parseRoutine, RESERVED_GROUPS, SKILL_GROUPS, skillId, type AgentCard, type JsonSchema, type RoutineParseFailureCode, type RoutineRule, type SkillDef, type SkillGroup } from "@hermit/core";
 
 /**
  * Multi-bot (spec 6.4 "Creating a bot", 6.8): "créame un bot de viajes". The model picks this skill and drafts the
@@ -116,4 +116,70 @@ export function messageBotFor(cards: readonly Pick<AgentCard, "name">[]): SkillD
     ...messageBotDef,
     menuLine: `Ask another of the user's bots to work on something: ${names.join(", ")}. Name the bot exactly as listed and write the request ("pídele a ${first} que...", "dile a ${first} que busque...", "ask ${first} to...", "have ${first} check..."). It works on it alone and answers later.`,
   };
+}
+
+/**
+ * Multi-bot wave 2 (#98, spec 6.7 and 6.8, decided in #80): `propose_routine`. Asked in its chat for work on a schedule
+ * ("revisa los precios cada hora"), a bot proposes a routine for itself: the model gives what to do and the words for
+ * when, and nothing else. It creates nothing. Code reads the words with the routine parser, keeps an offer, and the chat
+ * shows a card code draws; the routine exists only once the user taps Create. Code sets the bot (the one whose chat it
+ * is), so a bot never proposes for another. A read, tier low, in no group: every bot holds it, and only attended turns
+ * offer it.
+ */
+type RoutineArgs = { instruction?: string; when?: string };
+
+/** The longest instruction a proposal carries. */
+export const MAX_ROUTINE_INSTRUCTION_CHARS = 300;
+/** The longest words for when. */
+export const MAX_ROUTINE_WHEN_CHARS = 80;
+
+const routineArgs: JsonSchema = {
+  type: "object",
+  properties: {
+    instruction: { type: "string", description: "What to do each time, in the user's language, without the schedule", maxLength: MAX_ROUTINE_INSTRUCTION_CHARS },
+    when: { type: "string", description: "When, in the user's own words (\"cada hora\", \"todos los días a las 8\", \"every morning\")", maxLength: MAX_ROUTINE_WHEN_CHARS },
+  },
+  required: ["instruction", "when"],
+  additionalProperties: false,
+};
+
+export const proposeRoutineDef: SkillDef<RoutineArgs> = {
+  id: skillId("propose_routine"),
+  version: 1,
+  // Nothing is created or stored for good: an offer in memory, and a card behind the user's own tap.
+  risk: "read",
+  producesUntrusted: false,
+  // Low, and no group on purpose: every bot holds it for itself (#80).
+  tier: "low",
+  menuLine: "Propose a routine: work you repeat on a schedule (\"revisa los precios cada hora\", \"todos los días a las 8\", \"every morning\", \"every Friday\"). Give what to do and when. It only shows a card; nothing is created until the user taps Create. Not for one-off reminders.",
+  args: routineArgs,
+  // Never asked for (a read), so no sheet shows it; the card is drawn from the offer.
+  describeAction: (a) => ({ title: "Propose a routine", lines: [{ label: "Routine", labelKey: "request", value: text(a.instruction) }] }),
+};
+
+export type RoutineWords =
+  | { ok: true; words: string; rule: RoutineRule }
+  | { ok: false; code: RoutineParseFailureCode | "no_instruction" };
+
+const oneLine = (s: string) => s.trim().replace(/\s+/g, " ");
+const sameRule = (a: RoutineRule, b: RoutineRule) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * The routine's words from a proposal: the instruction and the words for when, read by code. The rule comes from the
+ * words for when; the routine keeps the instruction followed by them (the store reads its rule from those words again),
+ * or the instruction alone when it already says the same. Words it can't read, or that read as another rule once
+ * joined, are refused, so the bot asks instead of saving something else.
+ */
+export function routineWords(instruction: string, when: string, opts?: { now?: number; timeZone?: string }): RoutineWords {
+  const what = oneLine(instruction).replace(/[\s.;:,!¡]+$/u, "");
+  const at = oneLine(when);
+  const parsed = parseRoutine(at, opts);
+  if (!parsed.ok) return parsed;
+  if (!what) return { ok: false, code: "no_instruction" };
+  const own = parseRoutine(what, opts);
+  if (own.ok) return sameRule(own.rule, parsed.rule) ? { ok: true, words: what, rule: parsed.rule } : { ok: false, code: "unsupported_combination" };
+  const words = `${what} ${at}`;
+  const joined = parseRoutine(words, opts);
+  if (!joined.ok) return joined;
+  return sameRule(joined.rule, parsed.rule) ? { ok: true, words, rule: parsed.rule } : { ok: false, code: "unsupported_combination" };
 }

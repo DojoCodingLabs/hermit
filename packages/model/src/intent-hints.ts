@@ -1,4 +1,4 @@
-import { extractWhen, localParts, splitClauses, type SkillDef } from "@hermit/core";
+import { extractWhen, localParts, parseRoutine, splitClauses, type SkillDef } from "@hermit/core";
 
 /**
  * Deterministic routing for unambiguous phrases. It only removes options, so it can't make the agent do
@@ -152,6 +152,25 @@ const TO_BOT = {
   },
 };
 
+// Multi-bot wave 2 (#98, spec 6.8): work asked for on a schedule code can read ("revisa los precios cada hora", "todos los
+// días a las 8 búscame noticias", "every morning, check my inbox"). It needs a word that repeats (cada, todos los, todas
+// las, every, daily, weekdays, weekends, entre semana, los fines de semana, de lunes a viernes, on Mondays) and words the
+// routine parser reads; "on Monday" is one day, not a routine. Reminders, alarms, notes and events keep their routes
+// ("recuérdame todos los días a las 8..." stays a reminder), a question is never one, and only once propose_routine is
+// offered. After asking for a bot, so "hazme un bot que revise los precios cada hora" is a bot.
+const REPEATS = phrase(
+  String.raw`cada|tod[oa]s\s+l[oa]s|diariamente|a\s+diario|entre\s+semana|(?:los\s+)?fines?\s+de\s+semana|de\s+lunes\s+a\s+viernes|every|daily|hourly|weekdays|weekends|on\s+(?:mondays|tuesdays|wednesdays|thursdays|fridays|saturdays|sundays)`,
+);
+const NOT_A_ROUTINE = phrase(
+  String.raw`alarma|alarm|calendario|agenda|calendar|cumplea[nñ]os|birthday`,
+);
+const ROUTINE_ASKED = {
+  test(text: string, clock?: RouteClock): boolean {
+    if (QUESTION.test(text) || !REPEATS.test(text) || CONTENT_LEAD.test(text) || NOT_A_ROUTINE.test(text) || ALARM.test(text)) return false;
+    return parseRoutine(text, clock ? { now: clock.now, timeZone: clock.timeZone } : undefined).ok;
+  },
+};
+
 // SL-55 (US-CONN-04): a request to connect a service, at the start of the message. First, so a docs link in it is the
 // service to connect, not a page to read. Only once connect_service is offered.
 const CONNECT = imperative(String.raw`connect(?:\s+(?:me|hermit|us))?\s+(?:to|with)|hook\s+(?:me\s+|hermit\s+)?up\s+(?:to|with)|link\s+(?:me|hermit)\s+(?:to|with)|con[eé]ct(?:a|ate|ame|ar|arme)(?:\s+hermit)?\s+(?:a|al|con)|vincul(?:a|ate|ar)(?:\s+hermit)?\s+(?:a|al|con)|enlaz(?:a|ar)(?:\s+hermit)?\s+(?:a|al|con)`);
@@ -182,6 +201,7 @@ export const REPLY_COMMAND_WORDS = String.raw`dile a|dile que|d[ií]gale a|dec[i
 const HINTS: readonly Hint[] = [
   { pattern: TO_BOT, skills: ["message_bot"], force: true, needs: "message_bot" },
   { pattern: MAKE_BOT, skills: ["create_bot"], force: true, needs: "create_bot" },
+  { pattern: ROUTINE_ASKED, skills: ["propose_routine"], force: true, needs: "propose_routine" },
   { pattern: CONNECT, skills: ["connect_service"], force: true, needs: "connect_service" },
   { pattern: PAY_PAGE, skills: ["pay_merchant"], force: true, needs: "pay_merchant" },
   { pattern: PAY_ASKED, skills: ["pay"], force: true, needs: "pay" },

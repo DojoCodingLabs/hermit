@@ -150,3 +150,59 @@ export function routingResults(): RoutingResult[] {
   });
 }
 
+
+/**
+ * #98: a routine asked for in a bot's chat. routine: the request routes to propose_routine (alone) and the parser reads a
+ * rule from it. near_miss: a reminder, an alarm, a note, an event, a question or a one-off day, which must not route
+ * there. Written before any tuning; synthetic phrases only. A failure is fixed in code, never by editing a case.
+ */
+export interface RoutineRoutingCase { id: string; say: string; lang: "es-419" | "en"; kind: "routine" | "near_miss"; expect?: string }
+
+export const ROUTINE_ROUTING_CASES: readonly RoutineRoutingCase[] = [
+  { id: "routine-es-1", say: "revisa los precios de vuelos a Lisboa cada hora", lang: "es-419", kind: "routine" },
+  { id: "routine-es-2", say: "revisa mi bandeja cada mañana", lang: "es-419", kind: "routine" },
+  { id: "routine-es-3", say: "todos los días a las 8 búscame noticias de ciencia", lang: "es-419", kind: "routine" },
+  { id: "routine-es-4", say: "cada 2 horas mira si bajó el boleto a Cartagena", lang: "es-419", kind: "routine" },
+  { id: "routine-es-5", say: "de lunes a viernes a las 9 resume mis mensajes", lang: "es-419", kind: "routine" },
+  { id: "routine-es-6", say: "los fines de semana a las 10 busca planes para ir con niños", lang: "es-419", kind: "routine" },
+  { id: "routine-es-7", say: "todas las noches guarda una nota con lo que gasté", lang: "es-419", kind: "routine" },
+  { id: "routine-es-8", say: "fijate cada hora si hay vuelos más baratos", lang: "es-419", kind: "routine" },
+  { id: "routine-en-1", say: "check flight prices to Lisbon every hour", lang: "en", kind: "routine" },
+  { id: "routine-en-2", say: "every morning, look through my inbox and tell me what matters", lang: "en", kind: "routine" },
+  { id: "routine-en-3", say: "every Friday, summarize my week", lang: "en", kind: "routine" },
+  { id: "routine-en-4", say: "search for new hiking trails every day at 7pm", lang: "en", kind: "routine" },
+  { id: "routine-en-5", say: "on weekdays at 9 read the headlines for me", lang: "en", kind: "routine" },
+  { id: "routine-en-6", say: "every 3 hours check whether the concert tickets dropped", lang: "en", kind: "routine" },
+  { id: "routine-en-7", say: "on Mondays and Thursdays in the afternoon look for cheap groceries", lang: "en", kind: "routine" },
+  { id: "routine-en-8", say: "every night, save a note of what I spent", lang: "en", kind: "routine" },
+  { id: "near-routine-es-1", say: "recuérdame mañana a las 8 llamar al banco", lang: "es-419", kind: "near_miss", expect: "remind" },
+  { id: "near-routine-es-2", say: "recuérdame todos los días a las 9 tomar agua", lang: "es-419", kind: "near_miss", expect: "remind" },
+  { id: "near-routine-es-3", say: "pon una alarma todos los días a las 6", lang: "es-419", kind: "near_miss" },
+  { id: "near-routine-es-4", say: "anota que los martes tengo natación", lang: "es-419", kind: "near_miss", expect: "remember" },
+  { id: "near-routine-es-5", say: "¿qué tengo todos los lunes?", lang: "es-419", kind: "near_miss" },
+  { id: "near-routine-es-6", say: "revisa los precios mañana a las 8", lang: "es-419", kind: "near_miss" },
+  { id: "near-routine-es-7", say: "¿cada cuánto revisas mis mensajes?", lang: "es-419", kind: "near_miss" },
+  { id: "near-routine-es-8", say: "agenda yoga todos los jueves a las 7 en mi calendario", lang: "es-419", kind: "near_miss" },
+  { id: "near-routine-en-1", say: "remind me tomorrow at 8 to call the bank", lang: "en", kind: "near_miss", expect: "remind" },
+  { id: "near-routine-en-2", say: "remind me every morning to stretch", lang: "en", kind: "near_miss", expect: "remind" },
+  { id: "near-routine-en-3", say: "remind me on Monday at 9 to pay rent", lang: "en", kind: "near_miss", expect: "remind" },
+  { id: "near-routine-en-4", say: "set an alarm for every weekday at 6", lang: "en", kind: "near_miss" },
+  { id: "near-routine-en-5", say: "what do I have every Tuesday?", lang: "en", kind: "near_miss" },
+  { id: "near-routine-en-6", say: "check prices on Monday", lang: "en", kind: "near_miss" },
+  { id: "near-routine-en-7", say: "remember that I swim every Saturday", lang: "en", kind: "near_miss", expect: "remember" },
+  { id: "near-routine-en-8", say: "make me a bot that checks prices every hour", lang: "en", kind: "near_miss", expect: "create_bot" },
+];
+
+/** Routing, with no model: which skills a bot's chat narrows to for a routine request or a near miss. */
+export function routineRoutingResults(): RoutingResult[] {
+  return ROUTINE_ROUTING_CASES.map((c): RoutingResult => {
+    const r = routeIntent(c.say, MENU);
+    const route = r.skills.length < MENU.length ? ids(r.skills) : [];
+    const plan = planIntents(c.say, MENU).map((p) => ids(p.skills));
+    const toRoutine = route.includes("propose_routine");
+    if (c.kind === "routine") return { id: c.id, kind: "make", say: c.say, route, plan, pass: toRoutine && route.length === 1 && r.force, note: toRoutine ? "propose_routine" : `missed: ${JSON.stringify(route)}` };
+    // A near miss with a route of its own keeps it: a reminder stays a reminder.
+    const kept = c.expect === undefined || route.includes(c.expect);
+    return { id: c.id, kind: "near_miss", say: c.say, route, plan, pass: !toRoutine && !plan.some((p) => p.includes("propose_routine")) && kept, note: toRoutine ? "wrongly propose_routine" : kept ? "not propose_routine" : `routes to ${JSON.stringify(route)}, expected ${c.expect}` };
+  });
+}

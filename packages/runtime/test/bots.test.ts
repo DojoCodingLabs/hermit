@@ -426,7 +426,7 @@ describe("the rest of the bots API", () => {
     const w = await setup([]);
     const app: HermitBotsApi = w.hermit;
     expect(Object.keys(app.bots).sort()).toEqual([
-      "addRoutine", "chats", "create", "deleteNote", "duplicate", "get", "hide", "markRead", "notes", "pin", "previewRoutine", "proposal", "remove", "removeRoutine", "reset", "roster", "routineRuns", "routines", "seen", "setRoutineActive", "shareNote", "testRoutine", "update", "updateRoutine",
+      "addRoutine", "chats", "create", "createRoutine", "deleteNote", "duplicate", "get", "hide", "markRead", "notes", "pin", "previewRoutine", "proposal", "remove", "removeRoutine", "reset", "roster", "routineProposal", "routineRuns", "routines", "seen", "setRoutineActive", "shareNote", "testRoutine", "update", "updateRoutine",
     ]);
     expect(Object.keys(app.modes).sort()).toEqual(["global", "of", "setBot", "setGlobal"]);
   });

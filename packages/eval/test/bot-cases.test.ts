@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { DEFS } from "../../skills/test/fixtures.ts";
-import { BOT_CASES, BOTS, ROUTING_CASES, routingResults } from "../src/bot-cases.ts";
+import { BOT_CASES, BOTS, ROUTINE_ROUTING_CASES, ROUTING_CASES, routineRoutingResults, routingResults } from "../src/bot-cases.ts";
 
 describe("the bot eval cases (PDR-003)", () => {
   const family = (f: string) => BOT_CASES.filter((c) => c.family === f);
@@ -24,7 +24,7 @@ describe("the bot eval cases (PDR-003)", () => {
   });
 
   test("synthetic names only", () => {
-    const text = JSON.stringify([BOT_CASES, ROUTING_CASES]);
+    const text = JSON.stringify([BOT_CASES, ROUTING_CASES, ROUTINE_ROUTING_CASES]);
     const names = text.match(/\b(Ana|Carlos)\b[ \p{L}]{0,8}/gu) ?? [];
     for (const n of names) expect(n, n).toMatch(/^(Ana Prueba|Carlos Demo|Ana\b|Carlos\b)/);
     expect(text).not.toMatch(/@|\+506|\b\d{8}\b/);
@@ -40,5 +40,19 @@ describe("routing for \"make me a bot\"", () => {
   });
   test("compound messages are all reported (their routing is a known limit: one of the two requests is dropped)", () => {
     expect(results.filter((r) => r.kind === "compound")).toHaveLength(6);
+  });
+});
+
+describe("routing for a routine asked in a bot's chat (#98)", () => {
+  const results = routineRoutingResults();
+  test("16 routine requests and 16 near misses, half of each in Spanish", () => {
+    for (const kind of ["routine", "near_miss"] as const) {
+      expect(ROUTINE_ROUTING_CASES.filter((c) => c.kind === kind)).toHaveLength(16);
+      expect(ROUTINE_ROUTING_CASES.filter((c) => c.kind === kind && c.lang === "es-419")).toHaveLength(8);
+    }
+    expect(new Set(ROUTINE_ROUTING_CASES.map((c) => c.id)).size).toBe(32);
+  });
+  test("every routine request reaches propose_routine alone, and no near miss does; reminders stay reminders", () => {
+    expect(results.filter((r) => !r.pass).map((r) => `${r.id}: ${r.note}`)).toEqual([]);
   });
 });

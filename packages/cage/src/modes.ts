@@ -38,6 +38,12 @@ export interface SkillFacts { tier?: RiskTier; group?: SkillGroup; source?: stri
  */
 export const BUS_SKILLS: readonly string[] = ["message_bot", "reply_to_bot"];
 
+/**
+ * Multi-bot wave 2 (#98, decided in #80): the skills every bot holds for itself, with no grant. `propose_routine` only
+ * offers a card about the bot's own routines; code sets the bot, and nothing is created until the user's tap.
+ */
+export const OWN_SKILLS: readonly string[] = ["propose_routine"];
+
 const SEARCH = "search_web";
 
 /** R3: how strict each mode is, strictest first. */
@@ -52,9 +58,10 @@ export function stricterMode(a: PermissionMode, b: PermissionMode): PermissionMo
 }
 
 
-/** The bus skills follow the switch; otherwise the primary bot holds every skill, and another bot holds one through its group or its source, and nothing else. */
+/** The bus skills follow the switch, and every bot holds its own (OWN_SKILLS); otherwise the primary bot holds every skill, and another bot holds one through its group or its source, and nothing else. */
 export function holds(bot: BotCage, skill: SkillFacts): boolean {
   if (skill.id !== undefined && BUS_SKILLS.includes(skill.id)) return bot.bus === true;
+  if (skill.id !== undefined && OWN_SKILLS.includes(skill.id)) return true;
   if (bot.primary) return true;
   if (skill.group !== undefined) return bot.grants.includes(skill.group);
   if (skill.source !== undefined) return bot.sources.connectors.includes(skill.source);

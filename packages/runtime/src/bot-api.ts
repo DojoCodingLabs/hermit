@@ -1,4 +1,4 @@
-import type { Bot, BotLook, BotSources, ChatSummary, MemoryCursor, MemoryPage, PermissionMode, Routine, RoutineRule, RoutineRun, SkillGroup } from "@hermit/core";
+import type { Bot, BotLook, BotSources, ChatSummary, MemoryCursor, MemoryPage, PermissionMode, Routine, RoutineRule, RoutineRun, SkillGroup, TaintSource } from "@hermit/core";
 
 /** Multi-bot contracts (wave 1): what the app calls on the runtime. `Hermit` itself extends HermitBotsApi. */
 
@@ -48,11 +48,24 @@ export type BotReset = { kind: "done"; sessionId: string } | { kind: "refused"; 
 
 /** Routines (#97): what HM-BOT-03 and HM-BOT-04 show of one. `lastRun` is the newest run that ended, a test included. */
 export interface RoutineView extends Routine { lastRun?: RoutineRun }
-export const ROUTINE_REFUSALS = ["not_found", "too_many_routines", "cant_parse", "busy"] as const;
+export const ROUTINE_REFUSALS = ["not_found", "too_many_routines", "cant_parse", "busy", "offer_gone"] as const;
 export type RoutineRefusal = (typeof ROUTINE_REFUSALS)[number];
 export type RoutineChange = { kind: "done"; routine: RoutineView } | { kind: "refused"; reason: RoutineRefusal };
 /** The words read back before they are saved: the rule and around when it would run next. */
 export type RoutinePreview = { kind: "ok"; rule: RoutineRule; nextAt: number } | { kind: "refused"; reason: "cant_parse" };
+/**
+ * #98: a routine a bot proposed in its chat, as the card shows it. Code read `words` into `rule`; `instruction` is the
+ * model's, quoted on the card, never the app's own words. `botId` is the bot whose chat it was, set by code. Drafted after
+ * reading others' text, `tainted`, and its routine is stored untrusted.
+ */
+export interface RoutineProposalView {
+  offerId: string; botId: string; instruction: string; words: string; rule: RoutineRule;
+  /** UTC ms, said as "around" (Q202). */
+  nextAt: number;
+  tainted: boolean;
+  /** What tainted it. */
+  taintKind?: TaintSource["kind"];
+}
 /** Why a run failed, as codes the screens word (HM-BOT-04.routineReason.*). */
 export const ROUTINE_RUN_REASONS = ["budget", "stopped", "needs_user", "model_error", "repair_failed", "max_steps", "error"] as const;
 export type RoutineRunReason = (typeof ROUTINE_RUN_REASONS)[number];
@@ -86,6 +99,13 @@ export interface HermitBots {
   updateRoutine(id: string, words: string): Promise<RoutineChange>;
   setRoutineActive(id: string, active: boolean): Promise<RoutineChange>;
   removeRoutine(id: string): Promise<RoutineChange>;
+  /** #98: a bot's routine offer while it lasts. */
+  routineProposal(offerId: string): RoutineProposalView | undefined;
+  /**
+   * #98: the card's Create, or Edit's save with the user's `words`. The offer's own words are stored as confirmed, or
+   * untrusted when drafted after others' text; words the user changed are the user's own (typed). One use per offer.
+   */
+  createRoutine(offerId: string, opts?: { words?: string }): Promise<RoutineChange>;
   /** Runs it once now, alone, as a wake would (#83 point 6); one test at a time. */
   testRoutine(id: string): Promise<RoutineTest>;
   /** Newest first, the latest 20. */

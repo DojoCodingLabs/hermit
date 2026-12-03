@@ -20,16 +20,18 @@ export const phoneZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
  * The words field and, as soon as there are words, how code read them: the rule and around when it runs next, or that
  * it didn't get when. Save is on only for words it read.
  */
-export function RoutineComposer({ preview, onSave, busy, full }: {
+export function RoutineComposer({ preview, onSave, busy, full, initial }: {
   preview(words: string): RoutinePreview;
   /** True when it was saved: the field empties for the next one. */
   onSave(words: string): boolean | Promise<boolean>;
   busy?: boolean;
   /** At the 50 a bot may have: nothing more is added. */
   full?: boolean;
+  /** #98: the words of a routine the bot proposed, from its card's Edit. */
+  initial?: string;
 }) {
   const p = usePalette();
-  const [words, setWords] = useState("");
+  const [words, setWords] = useState(initial ?? "");
   const typed = words.trim() !== "";
   const read = typed ? preview(words) : undefined;
   const save = async () => {

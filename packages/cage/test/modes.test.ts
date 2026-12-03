@@ -344,6 +344,23 @@ describe("permission modes in the cage (spec 6.4, 6.4.1)", () => {
   });
 });
 
+describe("propose_routine (#98, decided in #80): every bot holds it for itself", () => {
+  test("held with no grant by every bot, Hermit too, whether bots can message each other or not", () => {
+    for (const bus of [true, false]) for (const primary of [true, false]) {
+      expect(holds({ ...cage("ask", []), primary, bus }, { id: "propose_routine", tier: "low" }), `${bus} ${primary}`).toBe(true);
+    }
+    // Only that one: another skill with no group stays Hermit's.
+    expect(holds(cage("ask", []), { id: "create_bot", tier: "low" })).toBe(false);
+  });
+
+  test("a read: in the chat it runs as any low read does, in every mode", () => {
+    for (const mode of PERMISSION_MODES) {
+      const r = decide(call("propose_routine", { instruction: "Revisa los precios", when: "cada hora" }), "read", CLEAN, defaultRules(), { bot: cage(mode, []), skill: { tier: "low" } });
+      expect(r.effect, mode).toBe("allow");
+    }
+  });
+});
+
 describe("the bus skills (#90, decided in #80): the switch is the permission", () => {
   const BUS = { tier: "low" } as const;
   const on = (mode: PermissionMode, primary = false) => ({ ...cage(mode, []), primary, bus: true });

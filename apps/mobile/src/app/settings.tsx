@@ -127,10 +127,54 @@ function BotModesSection() {
           disabled={!hermit}
           onPress={() => { setRefused(undefined); setOpen(true); }}
         />
+        <BotMessagesRow />
       </Group>
       {refused ? <Refusal reason={refused} name="Hermit" /> : null}
       <ModeSheet open={open} current={mode} global={mode} allowInherit={false} onConfirm={(m, typed) => void change(m, typed)} onClose={() => setOpen(false)} />
     </View>
+  );
+}
+
+/**
+ * #91 (spec 6.5): "Bots can message each other", on by default. Off, no bot can hand work to another and what waits is
+ * canceled; the runtime logs each change as a code in the signed log.
+ */
+function BotMessagesRow() {
+  const { status } = useHermit();
+  const hermit = status.kind === "ready" ? status.hermit : undefined;
+  const [on, setOn] = useState<boolean>();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  useFocusEffect(useCallback(() => {
+    void hermit?.handoffs.enabled().then(setOn, () => {});
+  }, [hermit]));
+
+  const toggle = async (next: boolean) => {
+    if (!hermit) return;
+    setBusy(true);
+    setFailed(false);
+    try {
+      await hermit.handoffs.setEnabled(next);
+      setOn(next);
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Row
+      icon="message-circle"
+      title={t("HM-SET-01.botMessages")}
+      top
+      sub={
+        <View style={{ gap: 2 }}>
+          <T v="small" color="soft">{t("HM-SET-01.botMessagesSub")}</T>
+          {failed ? <View accessibilityLiveRegion="polite"><Note icon="circle-alert" tone="coral" text={t("HM-SET-01.botMessagesFailed")} textColor="text" /></View> : null}
+        </View>
+      }
+      trailing={<Toggle on={on ?? true} label={t("HM-SET-01.botMessages")} disabled={!hermit || on === undefined || busy} onChange={(next) => void toggle(next)} />}
+    />
   );
 }
 

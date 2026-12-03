@@ -37,6 +37,9 @@ const BOT_ACTS = [
 /** The global mode, set in Settings for all of Hermit: logged with no bot. */
 const GLOBAL_MODES = ["mode.ask", "mode.auto", "mode.dont_ask"] as const;
 
+/** #91: "Bots can message each other", turned off or on in Settings: logged with no bot (packages/runtime/src/handoffs.ts). */
+const MESSAGING = ["messaging.on", "messaging.off"] as const;
+
 const has = (list: readonly string[], code: string | undefined): code is string => code !== undefined && list.includes(code);
 
 /**
@@ -49,6 +52,7 @@ export function activityLine(row: ActivityRowFacts): ActivityLine {
   if (row.skill === "bot") {
     if (row.bot !== undefined && has(BOT_ACTS, row.reason)) line.what = `HM-ACT-01.act.${row.reason}`;
     else if (row.bot === undefined && has(GLOBAL_MODES, row.reason)) line.what = `HM-ACT-01.act.globalMode.${row.reason.slice("mode.".length)}`;
+    else if (row.bot === undefined && has(MESSAGING, row.reason)) line.what = `HM-ACT-01.act.${row.reason}`;
   } else if (has(MODE_RUNS, row.reason)) {
     line.what = `HM-ACT-01.byMode.${row.reason.slice("mode.".length)}`;
   }
@@ -61,5 +65,6 @@ export const ACTIVITY_LINE_KEYS: readonly string[] = [
   "HM-ACT-01.botDeleted",
   ...BOT_ACTS.map((code) => `HM-ACT-01.act.${code}`),
   ...GLOBAL_MODES.map((code) => `HM-ACT-01.act.globalMode.${code.slice("mode.".length)}`),
+  ...MESSAGING.map((code) => `HM-ACT-01.act.${code}`),
   ...MODE_RUNS.map((code) => `HM-ACT-01.byMode.${code.slice("mode.".length)}`),
 ];

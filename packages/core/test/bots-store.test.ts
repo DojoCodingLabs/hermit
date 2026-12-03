@@ -136,6 +136,13 @@ describe("bots store (BOT-W1)", () => {
     expect(await sql.query("SELECT id FROM a2a_messages ORDER BY id")).toEqual([{ id: "m3" }]);
   });
 
+  test("#91: delete removes the bot's day counters and keeps the other bots'", async () => {
+    await three();
+    await sql.exec("INSERT INTO bot_days (bot_id, day, handoff_turns) VALUES ('b1', '2026-11-11', 24), ('b2', '2026-11-11', 3)");
+    await store.remove("b1");
+    expect(await sql.query("SELECT bot_id FROM bot_days")).toEqual([{ bot_id: "b2" }]);
+  });
+
   test("activity is each bot's newest turn, its words or a shown reply, newest first", async () => {
     await seedActivity();
     expect(await store.activity()).toEqual([

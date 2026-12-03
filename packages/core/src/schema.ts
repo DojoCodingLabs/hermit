@@ -344,6 +344,27 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX IF NOT EXISTS bot_cards_by_bot ON bot_cards (bot_id, status, created_at);
       CREATE INDEX IF NOT EXISTS bot_cards_by_session ON bot_cards (session_id);`,
   },
+  {
+    // BOT-W2 (#79 slot 22, points 5 and 7): one row per bot and local date (`day`, YYYY-MM-DD in the phone's zone) with
+    // its counters: the handoff turns the daily budget counts (#91), the routine turns, the model time on battery and
+    // while charging, and the wakes. Numbers on the phone that go nowhere. `sessions.read_at` marks a chat read and
+    // `bots.opened_at` when the user last opened a bot.
+    id: 22,
+    name: "bot_days",
+    slice: "BOT-W2",
+    sql: `
+      CREATE TABLE IF NOT EXISTS bot_days (
+        bot_id TEXT NOT NULL,
+        day TEXT NOT NULL CHECK (day GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+        handoff_turns INTEGER NOT NULL DEFAULT 0 CHECK (handoff_turns >= 0),
+        routine_turns INTEGER NOT NULL DEFAULT 0 CHECK (routine_turns >= 0),
+        model_ms_battery INTEGER NOT NULL DEFAULT 0 CHECK (model_ms_battery >= 0),
+        model_ms_charging INTEGER NOT NULL DEFAULT 0 CHECK (model_ms_charging >= 0),
+        wakes INTEGER NOT NULL DEFAULT 0 CHECK (wakes >= 0),
+        PRIMARY KEY (bot_id, day));
+      ALTER TABLE sessions ADD COLUMN read_at INTEGER;
+      ALTER TABLE bots ADD COLUMN opened_at INTEGER;`,
+  },
 ];
 
 /** Applies every migration not yet recorded, each in its own transaction. Returns the ids it applied. */

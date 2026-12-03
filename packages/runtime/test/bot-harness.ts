@@ -157,6 +157,8 @@ const stoppable = (p: Promise<void>, signal: StopSignal | undefined) =>
 function world(sql: SqlPort, script: Step[], opts: WorldOptions = {}) {
   const steps = [...script];
   const requests: EngineRequest[] = [];
+  // #91: the world's clock, NOW until a test moves it.
+  let clock = NOW;
   let gate: { promise: Promise<void>; open(): void } | undefined;
   const hold = () => {
     let open = () => {};
@@ -230,7 +232,7 @@ function world(sql: SqlPort, script: Step[], opts: WorldOptions = {}) {
       engine: rq.engine,
       queue: rq.queue,
       approvals: { request: async (r) => (sheets.push(r), (opts.approve ?? ((x) => ({ kind: "approved", biometric: true, argsHash: x.call.argsHash })))(r)) },
-      now: () => NOW,
+      now: () => clock,
       timeZone: () => "America/Costa_Rica",
       language: () => "es-419",
       newId: () => `id${++n}`,
@@ -253,8 +255,15 @@ function world(sql: SqlPort, script: Step[], opts: WorldOptions = {}) {
   return {
     hermit, sql,
     /** The same database's sessions and bots, as the tests read them. */
-    sessions: createSessions(sql, () => NOW),
-    store: createBotsStore(sql, () => NOW),
+    sessions: createSessions(sql, () => clock),
+    store: createBotsStore(sql, () => clock),
+    /** #91: the clock every port reads; set it to move the world in time. */
+    get now() {
+      return clock;
+    },
+    set now(at: number) {
+      clock = at;
+    },
     requests, sent, sheets, fetched, opened, mailSent, inbox, known,
     queued: rq.queued,
     held: rq.held,

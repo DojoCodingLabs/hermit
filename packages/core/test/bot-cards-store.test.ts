@@ -29,7 +29,7 @@ describe("migration 20 (bot_cards, #79 point 3)", () => {
   test("a database at migration 19 applies only 20, and the table checks its kind, status and kinds", async () => {
     const db = nodeSql();
     await migrate(db, MIGRATIONS.filter((m) => m.id <= 19));
-    expect(await migrate(db)).toEqual([20]);
+    expect(await migrate(db, MIGRATIONS.filter((m) => m.id <= 20))).toEqual([20]);
     const cols = (await db.query<{ name: string }>("PRAGMA table_info(bot_cards)")).map((c) => c.name);
     expect(cols).toEqual(["id", "bot_id", "session_id", "kind", "fields", "status", "kinds", "created_at", "updated_at"]);
     const insert = (kind: string, status: string, kinds: string) =>

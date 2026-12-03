@@ -1,6 +1,6 @@
 import { cacheKeyFor, type BotPorts, type BotProposalView, type HermitBotsApi, type RunPriority } from "./bot-api.ts";
 import {
-  argsHash, calendarChoice, createA2aStore, createBotCardsStore, createBotsStore, createEventLog, createRoutinesStore, createHostCounter, createMemory, createMessageStore, createReminders, createSessions, createVaultStore, describeNowForModel, loginIndex, migrate,
+  argsHash, calendarChoice, createA2aStore, createBotCardsStore, createBotDays, createBotsStore, createEventLog, createRoutinesStore, createHostCounter, createMemory, createMessageStore, createReminders, createSessions, createVaultStore, describeNowForModel, loginIndex, migrate,
   ReminderError, searchProvider, skillId, type SkillId,
   type ApprovalKeyPort, type OneTimeCodePort, type ApprovalOutcome, type ApprovalPort, type CalendarChoice, type CalendarPort, type ContactsPort, type HostCount, type MailRenderContext, type Memory, type MessageStore,
   type IntentLauncherPort, type NotifierPort, type Outcome, type Reminder, type ReplySenderPort, type SearchProvider, type SignerPort, type SqlPort, type StopSignal,
@@ -34,7 +34,7 @@ import { botMenu, cageFor, roleFor, type BotTurn } from "./bot-turns.ts";
 import { createBotsApi, isModeSetting } from "./bots.ts";
 import { createBotProposals, createBotRuntime } from "./bot-proposals.ts";
 import { runAloneTurn, type AloneTurnInput, type AloneTurnLive, type AloneTurnResult } from "./alone-turns.ts";
-import { createHandoffs, type HandoffDelivery } from "./handoffs.ts";
+import { createHandoffs, type Handoffs } from "./handoffs.ts";
 import { cardView, reviewCard } from "./suggestion-cards.ts";
 import { postedResults, readResult } from "./result-cards.ts";
 import { createHandoffFolds } from "./handoff-folds.ts";
@@ -294,9 +294,11 @@ export interface Hermit extends HermitBotsApi {
   runAlone(botId: string, input: AloneTurnInput, live?: AloneTurnLive): Promise<AloneTurnResult>;
   /**
    * Multi-bot wave 2 (#90): handoffs on the bus. A bot's message_bot queues the receiver's alone turn; `idle` waits until
-   * every delivery queued so far ended and returns those that ended since it was last called.
+   * every delivery queued so far ended and returns those that ended since it was last called. #91: the switch
+   * (`enabled`, `setEnabled`), and the tasks that wait past a bot's daily budget (`wake` after local midnight, `run` for
+   * the user's Run in that bot's chat).
    */
-  handoffs: { idle(): Promise<HandoffDelivery[]> };
+  handoffs: Pick<Handoffs, "idle" | "enabled" | "setEnabled" | "wake" | "run">;
   /** The notification listener feeds this (live, or the native queue on start). */
   messages: MessageStore;
   activity(): Promise<{ rows: ActivityRowView[]; chain: ChainView }>;
@@ -398,7 +400,10 @@ export type SettingKey = "onboarding.done" | "locale.override" | "calendar.id" |
    * means Ask. Read here; written only by `modes.setGlobal` (`settings.set` refuses it).
    */
   | "bots.mode"
-  /** #90 (spec 6.5): "Bots can message each other": "0" is off; absent or anything else is on, the default. */
+  /**
+   * #90 (spec 6.5): "Bots can message each other": "0" is off; absent or anything else is on, the default. Read here;
+   * written only by `handoffs.setEnabled` (#91), which logs the change and cancels what waits (`settings.set` refuses it).
+   */
   | "bots.messaging"
   /** SL-37: the approval key's public part, pinned at enrollment (JSON). */
   | "approval.key"
@@ -487,6 +492,7 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
     get: table.get,
     async set(key, value) {
       if (isModeSetting(key)) throw new Error("The permission mode changes only through modes.setGlobal or modes.setBot, with their checks.");
+      if (key === "bots.messaging") throw new Error("Bots can message each other changes only through handoffs.setEnabled.");
       await table.set(key, value);
     },
   };
@@ -659,11 +665,23 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
     fold: (contextId, opts) => folds.refresh(contextId, opts),
     roster: () => store.list(),
     enabled: messagingOn,
+    writeEnabled: (on) => table.set("bots.messaging", on ? "1" : "0"),
+    // #91: the daily budget, counted by the local date in the phone's zone.
+    days: createBotDays(sql, { now: ports.now, timeZone: ports.timeZone }),
     audit,
     now: ports.now,
     newId: ports.newId,
     runAlone: (botId, input) => api.runAlone(botId, input),
     ...(answerWords ? { say: (key: string, said: string, vars?: Record<string, string>) => answerWords.copy(answerWords.language(said), key, vars) } : {}),
+    // #91: code's line at the end of a bot's latest chat (a new one if it has none), in the app's language.
+    ...(ports.copy
+      ? {
+          post: async (botId: string, key: string, vars?: Record<string, string>) => {
+            const chat = (await sessions.latest(botId)) ?? (await sessions.start({ id: ports.newId(), attended: true, botId })).id;
+            await sessions.addTurn(chat, { role: "assistant", text: ports.copy!(ports.language(), key, vars), untrusted: false, outcome: "reply" });
+          },
+        }
+      : {}),
   });
   /**
    * Every built-in runtime, for one turn: its readers wait in the queue at `engine`'s priority, and its notes are `notes`
@@ -1654,7 +1672,13 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
       const genesis = await audit.clear({ ts: ports.now(), sessionId: CLEAR_SESSION });
       return { kind: "cleared", count: genesis.clearedCount ?? 0 };
     },
-    handoffs: { idle: () => handoffs.idle() },
+    handoffs: {
+      idle: () => handoffs.idle(),
+      enabled: () => handoffs.enabled(),
+      setEnabled: (on) => handoffs.setEnabled(on),
+      wake: () => handoffs.wake(),
+      run: (botId) => handoffs.run(botId),
+    },
     runAlone(botId, input, live = {}) {
       return runAloneTurn(
         {

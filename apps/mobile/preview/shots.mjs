@@ -121,6 +121,14 @@ export const shots = [
     await page.getByText(/^(Permisos de los bots|Bot permissions)$/).first().scrollIntoViewIfNeeded();
     await page.waitForTimeout(400);
   } }),
+  core({ id: "HM-SET-01", name: "HM-SET-01 Settings with Bots can message each other", route: "settings", file: "settings-bot-messages", act: async (page) => {
+    await page.getByText(/^(Los bots pueden escribirse|Bots can message each other)$/).first().scrollIntoViewIfNeeded();
+    await page.waitForTimeout(400);
+  } }),
+  other({ id: "HM-SET-01", name: "HM-SET-01 Bots can message each other, off", route: "settings", variant: "messages-off", file: "settings-bot-messages-off", act: async (page) => {
+    await page.getByText(/^(Los bots pueden escribirse|Bots can message each other)$/).first().scrollIntoViewIfNeeded();
+    await page.waitForTimeout(400);
+  } }),
   core({ id: "HM-BOT-01", name: "HM-BOT-01 Roster with mode chips", route: "index", variant: "modes", file: "bot-roster-modes" }),
   other({ id: "HM-BOT-03", name: "HM-BOT-03 The proposal is gone", route: "bot-new", params: { offer: "zz" }, file: "bot-new-gone" }),
   core({ id: "HM-BOT-04", name: "HM-BOT-04 Bot settings", route: "bot-settings", params: { bot: "b1" }, file: "bot-settings" }),

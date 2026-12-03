@@ -683,10 +683,21 @@ const modesApi = {
   setBot: (botId: string, mode: PermissionMode | null) => { const b = byId(botId); if (b) b.mode = mode; return Promise.resolve(b ? "set" : "not_found"); },
 };
 
+// #91: "Bots can message each other" (HM-SET-01), on unless the scene is "messages-off".
+let messaging = v !== "messages-off";
+const handoffsApi = {
+  idle: ok([]),
+  enabled: () => Promise.resolve(messaging),
+  setEnabled: (on: boolean) => { messaging = on; return Promise.resolve(); },
+  wake: ok(undefined),
+  run: (_botId: string) => Promise.resolve(),
+};
+
 export const fakeHermit = {
   init: ok(undefined),
   bots: botsApi,
   modes: modesApi,
+  handoffs: handoffsApi,
   cards: cardsApi,
   startSession: ok("s1"),
   resumeSession: (botId?: string) => Promise.resolve(sessionOf.get(botId ?? HERMIT_BOT_ID) ?? `s-${botId}-0`),

@@ -7,6 +7,11 @@ export const HERMIT_BOT_ID = "hermit";
 /** Hermit included. */
 export const MAX_BOTS = 50;
 export const MAX_PINS = 2;
+/**
+ * #91 (spec 6.5, #81 point 1): the turns a day each bot takes when another bot asks, from local midnight. Routine runs
+ * don't count toward it; routines have their own limits.
+ */
+export const HANDOFF_TURNS_PER_DAY = 24;
 export const MAX_BOT_NAME_CHARS = 40;
 export const MAX_ROLE_CHARS = 800;
 

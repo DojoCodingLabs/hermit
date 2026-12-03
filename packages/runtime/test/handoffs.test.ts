@@ -44,7 +44,7 @@ describe("code resolves the name before anything queues", () => {
 
   test("with the switch off, message_bot is on no menu", async () => {
     const w = await setup(['{"choice":"respond"}', "Hola."]);
-    await w.hermit.settings.set("bots.messaging", "0");
+    await w.hermit.handoffs.setEnabled(false);
     await w.hermit.send(await w.hermit.resumeSession(), "hola");
     expect(busLine(w.requests[0]!)).toBeUndefined();
     expect(await taskRows(w)).toEqual([]);

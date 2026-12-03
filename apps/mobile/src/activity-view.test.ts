@@ -40,6 +40,12 @@ test("HM-ACT-01: a change to a bot names the bot and says what changed; the glob
   assert.deepEqual(activityLine({ skill: "bot", mark: "ran", reason: "bot.someday", bot: "b1", botName: "Precios" }), { who: { name: "Precios" }, tone: "soft" });
 });
 
+test("HM-ACT-01: #91 turning Bots can message each other off or on names no bot and says which", () => {
+  assert.deepEqual(activityLine({ skill: "bot", mark: "ran", reason: "messaging.off" }), { what: "HM-ACT-01.act.messaging.off", tone: "soft" });
+  assert.deepEqual(activityLine({ skill: "bot", mark: "ran", reason: "messaging.on" }), { what: "HM-ACT-01.act.messaging.on", tone: "soft" });
+  assert.ok(ACTIVITY_LINE_KEYS.includes("HM-ACT-01.act.messaging.off") && ACTIVITY_LINE_KEYS.includes("HM-ACT-01.act.messaging.on"));
+});
+
 test("HM-ACT-01: every code the bots API logs has its words, and every key the line uses exists in both locales", () => {
   const api = readFileSync(new URL("../../../packages/runtime/src/bots.ts", import.meta.url), "utf8");
   const union = /type BotReason =([^;]+);/.exec(api)![1]!;

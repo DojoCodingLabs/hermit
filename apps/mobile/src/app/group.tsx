@@ -15,7 +15,7 @@ import { Icon } from "../components/Icon";
 import { Group, IconBtn, Note, Row, T, typeStyle } from "../components/kit";
 import { SheetModal } from "../components/Sheet";
 import { ReplyText } from "../components/ReplyText";
-import { applyMention, lineCopy, mentionSuggestions } from "../group-view";
+import { afterRemove, applyMention, lineCopy, mentionSuggestions } from "../group-view";
 import { useHermit } from "../hermit-context";
 import { t } from "../i18n";
 import { replyBlocks } from "@hermit/runtime";
@@ -41,6 +41,7 @@ function GroupChat({ id }: { id: string }) {
   const [answering, setAnswering] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [removeNote, setRemoveNote] = useState<string>();
   const list = useRef<FlatList<GroupEntry>>(null);
 
   const load = useCallback(async () => {
@@ -74,7 +75,17 @@ function GroupChat({ id }: { id: string }) {
     if (!hermit || !group) return;
     Alert.alert(t("HM-BOT-05.delete"), t("HM-BOT-05.deleteBody"), [
       { text: t("common.cancel"), style: "cancel" },
-      { text: t("HM-BOT-05.delete"), style: "destructive", onPress: () => void hermit.groups.remove(group.id).then(() => router.back(), () => {}) },
+      { text: t("HM-BOT-05.delete"), style: "destructive", onPress: () => {
+        setRemoveNote(undefined);
+        void hermit.groups.remove(group.id).then(
+          (removed) => {
+            const next = afterRemove(removed);
+            if (next.kind === "back") router.back();
+            else setRemoveNote(t(next.key));
+          },
+          () => setRemoveNote(t("HM-BOT-01.changeFailed")),
+        );
+      } },
     ]);
   }, [hermit, group, router]);
 
@@ -127,6 +138,7 @@ function GroupChat({ id }: { id: string }) {
 
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <View style={{ paddingHorizontal: s.md, paddingTop: s.sm, paddingBottom: s.md, gap: s.sm }}>
+          {removeNote ? <View accessibilityLiveRegion="polite"><Note icon="circle-alert" tone="amber" textColor="text" text={removeNote} /></View> : null}
           {group?.tooFew ? <Note icon="circle-alert" tone="amber" textColor="text" text={t("HM-BOT-05.tooFew")} /> : null}
           {suggestions.length ? (
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: s.sm }}>

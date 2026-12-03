@@ -74,7 +74,7 @@ export function memberHistory(turns: readonly GroupTurn[], botId: string, seal: 
   const taint = new Map<string, TaintSource>();
   for (const t of turns) {
     if (t.role === "user" && t.botId === undefined) messages.push({ role: "user", content: t.text });
-    else if (t.role === "assistant" && t.botId === botId) messages.push({ role: "assistant", content: t.text });
+    else if (t.role === "assistant" && t.botId === botId) messages.push({ role: "assistant", content: t.text, ...(t.untrusted ? { untrusted: true } : {}) });
     else if (t.role === "assistant" && t.botId !== undefined) {
       const wrapped = botInput({ botId: t.botId, text: t.text, seal: seal(), at });
       messages.push({ role: "user", content: wrapped.text, untrusted: true });

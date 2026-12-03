@@ -2391,5 +2391,6 @@
   "HM-BOT-05.refused": "No se pudo crear el grupo.",
   "HM-BOT-01.groups": "Grupos",
   "HM-BOT-01.groupA11y": "Grupo {name}, con {names}",
-  "HM-APPR-01.forBot": "Lo pide {name}"
+  "HM-APPR-01.forBot": "Lo pide {name}",
+  "HM-BOT-05.deleteBusy": "El grupo está respondiendo un mensaje. Bórralo cuando termine."
 }

@@ -50,3 +50,11 @@ export function groupRowLine(preview: GroupView["preview"], nameOf: (id: string)
 
 /** The picker creates a group of 2 to 6 bots (spec 6.1). */
 export const canCreate = (picked: number) => picked >= 2 && picked <= 6;
+
+/**
+ * After "Delete the group": back to the roster only once it is gone. While a message to it is being answered the runtime
+ * refuses, and the screen stays and says so.
+ */
+export function afterRemove(removed: boolean): { kind: "back" } | { kind: "stay"; key: "HM-BOT-05.deleteBusy" } {
+  return removed ? { kind: "back" } : { kind: "stay", key: "HM-BOT-05.deleteBusy" };
+}

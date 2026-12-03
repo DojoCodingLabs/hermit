@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { applyMention, canCreate, groupRowLine, lineCopy, mentionSuggestions } from "./group-view.ts";
+import { afterRemove, applyMention, canCreate, groupRowLine, lineCopy, mentionSuggestions } from "./group-view.ts";
 
 const members = [{ id: "b1", name: "Viajes" }, { id: "b2", name: "Música" }, { id: "b3", name: "Mascotas" }];
 const nameOf = (id: string) => members.find((m) => m.id === id)?.name;
@@ -34,4 +34,9 @@ test("HM-BOT-01: a group's row says who wrote last; the picker creates with 2 to
   assert.deepEqual(groupRowLine({ who: "bot", botId: "b1", text: "Listo" }, nameOf), { key: "HM-BOT-05.said", vars: { name: "Viajes", text: "Listo" } });
   assert.deepEqual(groupRowLine(undefined, nameOf), { key: "HM-BOT-01.empty" });
   assert.deepEqual([1, 2, 6, 7].map(canCreate), [false, true, true, false]);
+});
+
+test("HM-BOT-05: deleting goes back only once the group is gone; a busy group stays and says so", () => {
+  assert.deepEqual(afterRemove(true), { kind: "back" });
+  assert.deepEqual(afterRemove(false), { kind: "stay", key: "HM-BOT-05.deleteBusy" });
 });

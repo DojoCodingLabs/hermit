@@ -6,7 +6,7 @@ import {
   type IntentLauncherPort, type NotifierPort, type Outcome, type Reminder, type ReplySenderPort, type SearchProvider, type SignerPort, type SqlPort, type StopSignal,
   type FormKind, type LoginIndexEntry, type TranscriptEntry, type WebFetchPort, type ApprovalRequest, type SessionState, type TaintSource, type Msg,
 } from "@hermit/core";
-import { activityDetail, activityRows, chainView, createAuditLog, decide, defaultRules, holds, withPay, type ActivityDetail, type ActivityRow, type ChainView } from "@hermit/cage";
+import { activityDetail, activityRows, chainView, createAuditLog, decide, defaultRules, holds, stricterMode, withPay, type ActivityDetail, type ActivityRow, type ChainView } from "@hermit/cage";
 import { addReads, calendarSkills, extractReadable, intentSkillRuntimes, memorySkills, messageSkills, readWebSkills, reminderSkills, runTurn, searchWebSkills, STOPPED_NOTE, type AnswerWords, type Choice, type PaymentReceipt, type PeopleDeps, type SkillRuntime, type StepEvent, type WebLanguage, type WebPageRecord } from "@hermit/agent";
 import { connectSkill, createBotDef, firstWinSkills, intentSkills, messageBotFor, payDef, payMerchantDef, replyToBotDef, serviceFromUser, webSkills } from "@hermit/skills";
 import { createModelPort, endAtBoundary, quarantinedRead, userLanguage, type CompletionEngine, type ModelProfile } from "@hermit/model";
@@ -1345,7 +1345,19 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
     const unmark = markRunning(botId, sessionId);
     try {
       const base = await turnFor(botId);
-      const cage = { ...base.cage, bus: false };
+      // R3 in groups: the turn decides with the stricter of its own mode and the mode of every bot whose words it reads, so
+      // a member in Auto or Don't ask can't act on another bot's words; what would then ask becomes a card (#84 point 3).
+      let mode = base.cage.mode;
+      if (input.taint.some((t) => t.kind === "bot")) {
+        const global = await botsApi.modes.global();
+        for (const t of input.taint) {
+          if (t.kind !== "bot") continue;
+          const other = await store.get(t.ref);
+          // A bot that is gone reads as Ask, the strictest.
+          mode = stricterMode(mode, other ? (other.mode ?? global) : "ask");
+        }
+      }
+      const cage = { ...base.cage, mode, bus: false };
       const turn: BotTurn = { ...base, cage, menu: base.menu.filter((d) => !GROUP_OFF.has(d.id)), reachable: [] };
       const group = await sessions.load(sessionId);
       if (!group) throw new Error(`No session ${sessionId}.`);

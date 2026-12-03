@@ -10,7 +10,7 @@ import { describe, expect, test } from "vitest";
 import { argsHash, conversationId } from "@hermit/core";
 import type { GroupChange, GroupEntry, GroupView } from "../src/bot-api.ts";
 import { cacheKeyFor } from "../src/bot-api.ts";
-import { pickAnswerers } from "../src/groups.ts";
+import { memberHistory, pickAnswerers } from "../src/groups.ts";
 import { menuIn, NOW, PROFILE, setup, type World } from "./bot-harness.ts";
 
 const none = { sites: [], connectors: [] };
@@ -250,4 +250,47 @@ describe("leaving mid-turn (#84 point 5, EC-BOT-11, EC-BOT-13)", () => {
     expect(h.sheets).toHaveLength(1);
     expect(h.sheets[0]!.bot).toBeUndefined();
   });
+});
+
+describe("a member can't act on another bot's words with its own mode (R3 in groups)", () => {
+  const REPLY_ARGS = { conversationId: ANA, text: "Sí voy" };
+  const REPLY = JSON.stringify({ choice: "reply_message", args: REPLY_ARGS });
+  async function world(viajesMode: "ask" | "dont_ask") {
+    const w = await setup([RESPOND, "Recetas, dile a Ana que sí voy.", REPLY, RESPOND, "Listo."]);
+    if (viajesMode === "dont_ask") await w.store.update("b1", { mode: "dont_ask" });
+    await w.store.create({ id: "b3", name: "Respuestas", role: "Respondes mensajes.", grants: ["messages_read", "messages_reply"], sources: none, mode: "dont_ask" });
+    const g = made(await w.hermit.groups.create({ name: "Casa", botIds: ["b1", "b3"] }));
+    await sent(w, g.id, "@Viajes ¿qué hago?");
+    return { w, g };
+  }
+
+  test("a Don't ask member that read an Ask member's words: its send becomes a card in its own chat", async () => {
+    const { w, g } = await world("ask");
+    const entries = await sent(w, g.id, "@Respuestas dile a Ana que sí voy");
+    expect([w.sheets, w.sent]).toEqual([[], []]);
+    expect(lines(entries)).toContainEqual(["askedInChat", ["b3"]]);
+    expect((await w.hermit.cards.list("b3")).map((c) => c.kind)).toEqual(["suggestion"]);
+  });
+
+  test("two Don't ask members run as their mode allows", async () => {
+    const { w, g } = await world("dont_ask");
+    const entries = await sent(w, g.id, "@Respuestas dile a Ana que sí voy");
+    expect([w.sheets, w.sent]).toEqual([[], ["Sí voy"]]);
+    expect(lines(entries)).toEqual([]);
+    expect(await w.hermit.cards.list("b3")).toEqual([]);
+  });
+});
+
+test("a member's own earlier answers keep their untrusted flag", () => {
+  const turns = [
+    { id: 1, role: "user" as const, text: "hola", untrusted: false, at: 1 },
+    { id: 2, role: "assistant" as const, text: "Leí la página.", untrusted: true, outcome: "reply", botId: "b1", at: 2 },
+    { id: 3, role: "assistant" as const, text: "Hola.", untrusted: false, outcome: "reply", botId: "b1", at: 3 },
+  ];
+  const { messages } = memberHistory(turns, "b1", () => "s", 4);
+  expect(messages).toEqual([
+    { role: "user", content: "hola" },
+    { role: "assistant", content: "Leí la página.", untrusted: true },
+    { role: "assistant", content: "Hola." },
+  ]);
 });

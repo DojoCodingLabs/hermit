@@ -23,6 +23,8 @@ export type RoutineParseFailureCode =
   | "out_of_scope_multiweek_or_month"
   | "bad_interval"
   | "bad_time"
+  /** Schedule words one rule can't hold (an interval with days or hours, or two times): ask instead of guessing. */
+  | "unsupported_combination"
   | "unrecognized_schedule";
 
 export type ParseRoutineResult =
@@ -43,6 +45,10 @@ const WEEKDAY_MAP: Readonly<Record<string, number>> = {
 
 const DAY_KEYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
 const WEEKDAY_KEYS = Object.keys(WEEKDAY_MAP).join("|");
+const EN_DAY_PLURALS = ["sundays", "mondays", "tuesdays", "wednesdays", "thursdays", "fridays", "saturdays"];
+const EN_DAY_SINGULARS = ["sunday", "sun", "monday", "mon", "tuesday", "tue", "tues", "wednesday", "wed", "thursday", "thu", "thurs", "friday", "fri", "saturday", "sat"];
+const EN_DAY_KEYS = [...EN_DAY_PLURALS, ...EN_DAY_SINGULARS].join("|");
+const ES_DAY_KEYS = Object.keys(WEEKDAY_MAP).filter((k) => !EN_DAY_PLURALS.includes(k) && !EN_DAY_SINGULARS.includes(k)).join("|");
 const WORD_NUMBERS: Readonly<Record<string, number>> = {
   una: 1, uno: 1, un: 1, one: 1, dos: 2, two: 2, tres: 3, three: 3, cuatro: 4, four: 4,
   cinco: 5, five: 5, seis: 6, six: 6, diez: 10, ten: 10, quince: 15, fifteen: 15,
@@ -63,15 +69,24 @@ function parseCountToken(raw: string): number {
 type TimeOutcome =
   | { kind: "ok"; hour: number; minute: number }
   | { kind: "none" }
-  | { kind: "invalid" };
+  | { kind: "invalid" }
+  | { kind: "multiple" };
+
+/** Afternoon, evening or night words: a bare hour from 1 to 11 next to them is PM ("todas las noches a las 9" is 21:00). */
+const PM_PART_RE = /(?<![\p{L}])(?:tardes?|noches?|afternoons?|evenings?|nights?)(?![\p{L}])/iu;
+const NOON_RE = /(?<![\p{L}])(?:al\s+mediod[ií]a|mediod[ií]a|at\s+noon|noon)(?![\p{L}])/giu;
+const MIDNIGHT_RE = /(?<![\p{L}])(?:a\s+la\s+medianoche|medianoche|at\s+midnight|midnight)(?![\p{L}])/giu;
+/** Any part of the day, which an interval rule can't hold ("every 15 minutes at night"). */
+const PART_OF_DAY_RE = /(?<![\p{L}])(?:ma[ñn]anas?|tardes?|noches?|mornings?|afternoons?|evenings?|nights?)(?![\p{L}])/iu;
+/** "from 9 to 5", "de 9 a 17", "entre las 8 y las 12": a window an interval rule can't hold. */
+const TIME_WINDOW_RE =
+  /(?<![\p{L}])(?:from|between|de|desde|entre)\s+(?:las?\s+)?\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)?\s+(?:to|and|until|till|a|y|hasta)\s+(?:las?\s+)?\d{1,2}(?![\d])/iu;
 
 function parseClockTime(text: string): TimeOutcome {
-  if (/(?<![\p{L}])(?:al\s+mediod[ií]a|mediod[ií]a|at\s+noon|noon)(?![\p{L}])/iu.test(text)) {
-    return { kind: "ok", hour: 12, minute: 0 };
-  }
-  if (/(?<![\p{L}])(?:a\s+la\s+medianoche|medianoche|at\s+midnight|midnight)(?![\p{L}])/iu.test(text)) {
-    return { kind: "ok", hour: 0, minute: 0 };
-  }
+  const found: Array<{ hour: number; minute: number }> = [
+    ...[...text.matchAll(NOON_RE)].map(() => ({ hour: 12, minute: 0 })),
+    ...[...text.matchAll(MIDNIGHT_RE)].map(() => ({ hour: 0, minute: 0 })),
+  ];
 
   const timeRe =
     /(?:(?<![\p{L}])(a\s+las?|at)\s+)?(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?|de\s+la\s+(?:ma[ñn]ana|tarde|noche)|in\s+the\s+(?:morning|afternoon|evening)|at\s+night)?(?![\p{L}\d])/giu;
@@ -98,9 +113,14 @@ function parseClockTime(text: string): TimeOutcome {
         if (hour === 0 || hour > 12) return { kind: "invalid" };
         if (hour === 12) hour = 0;
       }
+    } else if (hour >= 1 && hour <= 11 && PM_PART_RE.test(text)) {
+      hour += 12;
     }
-    return { kind: "ok", hour, minute: minRaw };
+    found.push({ hour, minute: minRaw });
   }
+  // One rule holds one time; "a las 9 y a las 18" must be asked about, not cut to the first.
+  if (found.length > 1) return { kind: "multiple" };
+  if (found.length === 1) return { kind: "ok", ...found[0]! };
 
   if (/(?<![\p{L}])(?:cada|todas\s+las|every)\s+ma[ñn]anas?(?![\p{L}])|(?<![\p{L}])(?:por|en|de)\s+la\s+ma[ñn]ana(?![\p{L}])|(?<![\p{L}])(?:every|in\s+the)\s+morning(?![\p{L}])/iu.test(text)) {
     return { kind: "ok", hour: 8, minute: 0 };
@@ -139,9 +159,13 @@ function parseWeekdays(text: string): number[] | undefined {
     return expandRange(start, end);
   }
 
-  const recurringMarker = new RegExp(`(?<![\\p{L}])(?:cada|todos?\\s+los|every|los|on)\\s+(?:${WEEKDAY_KEYS})(?![\\p{L}])`, "iu");
-  const pairMarker = new RegExp(`(?<![\\p{L}])(?:${WEEKDAY_KEYS})\\s*(?:,|y|and)\\s*(?:${WEEKDAY_KEYS})(?![\\p{L}])`, "iu");
-  if (!recurringMarker.test(text) && !pairMarker.test(text)) return undefined;
+  // Spanish marks a repeat with "cada" or "los" ("el lunes" is a one off). English needs every/each or a plural day:
+  // "on Monday" is a one off, "on Mondays" and "every Monday" repeat.
+  const spanishMarker = new RegExp(`(?<![\\p{L}])(?:cada|todos?\\s+los|los)\\s+(?:${ES_DAY_KEYS})(?![\\p{L}])`, "iu");
+  const spanishPair = new RegExp(`(?<![\\p{L}])(?:${ES_DAY_KEYS})\\s*(?:,|y)\\s*(?:${ES_DAY_KEYS})(?![\\p{L}])`, "iu");
+  const englishMarker = new RegExp(`(?<![\\p{L}])(?:every|each)\\s+(?:${EN_DAY_KEYS})(?![\\p{L}])`, "iu");
+  const englishPlural = new RegExp(`(?<![\\p{L}])(?:${EN_DAY_PLURALS.join("|")})(?![\\p{L}])`, "iu");
+  if (![spanishMarker, spanishPair, englishMarker, englishPlural].some((re) => re.test(text))) return undefined;
 
   const found = new Set<number>();
   const dayRe = new RegExp(`(?<![\\p{L}])(${WEEKDAY_KEYS})(?![\\p{L}])`, "giu");
@@ -152,19 +176,8 @@ function parseWeekdays(text: string): number[] | undefined {
   return found.size ? [...found].sort((a, b) => a - b) : undefined;
 }
 
-/**
- * Parses a plain-language Spanish (`es-419`, including voseo) or English routine schedule.
- * Out-of-scope schedules (dates in a year, biweekly/monthly, cron strings) return an explicit failure code.
- */
-export function parseRoutine(words: string, opts?: { now?: number; timeZone?: string }): ParseRoutineResult {
-  if (opts?.timeZone) zoneOffsetMinutes(opts.now ?? 0, opts.timeZone);
-  const clean = words.trim().replace(/\s+/g, " ");
-  if (!clean) return { ok: false, code: "empty" };
-  if (CRON_RE.test(clean)) return { ok: false, code: "cron_not_supported" };
-  if (CALENDAR_DATE_RE.test(clean)) return { ok: false, code: "out_of_scope_calendar_date" };
-  if (MULTIWEEK_OR_MONTH_RE.test(clean)) return { ok: false, code: "out_of_scope_multiweek_or_month" };
-
-  // Interval rules: "cada hora", "cada 2 horas", "every 15 minutes", "cada media hora".
+/** Interval rules: "cada hora", "cada 2 horas", "every 15 minutes", "cada media hora". */
+function parseInterval(clean: string): ParseRoutineResult | undefined {
   if (/(?<![\p{L}])(?:cada\s+media\s+hora|every\s+half\s+hour)(?![\p{L}])/iu.test(clean)) {
     return { ok: true, rule: { kind: "every_minutes", minutes: 30 } };
   }
@@ -185,8 +198,33 @@ export function parseRoutine(words: string, opts?: { now?: number; timeZone?: st
     const isHour = /^h/i.test(intervalMatch[2]!);
     return { ok: true, rule: { kind: "every_minutes", minutes: isHour ? count * 60 : count } };
   }
+  return undefined;
+}
+
+/**
+ * Parses a plain-language Spanish (`es-419`, including voseo) or English routine schedule.
+ * Out-of-scope schedules (dates in a year, biweekly/monthly, cron strings) return an explicit failure code.
+ */
+export function parseRoutine(words: string, opts?: { now?: number; timeZone?: string }): ParseRoutineResult {
+  if (opts?.timeZone) zoneOffsetMinutes(opts.now ?? 0, opts.timeZone);
+  const clean = words.trim().replace(/\s+/g, " ");
+  if (!clean) return { ok: false, code: "empty" };
+  if (CRON_RE.test(clean)) return { ok: false, code: "cron_not_supported" };
+  if (CALENDAR_DATE_RE.test(clean)) return { ok: false, code: "out_of_scope_calendar_date" };
+  if (MULTIWEEK_OR_MONTH_RE.test(clean)) return { ok: false, code: "out_of_scope_multiweek_or_month" };
+
+  const interval = parseInterval(clean);
+  if (interval) {
+    if (!interval.ok) return interval;
+    // An interval rule has no days and no hours: "cada 2 horas los lunes" or "every hour from 9 to 5" is asked about.
+    if (parseWeekdays(clean) || TIME_WINDOW_RE.test(clean) || PART_OF_DAY_RE.test(clean) || parseClockTime(clean).kind !== "none") {
+      return { ok: false, code: "unsupported_combination" };
+    }
+    return interval;
+  }
 
   const timeOutcome = parseClockTime(clean);
+  if (timeOutcome.kind === "multiple") return { ok: false, code: "unsupported_combination" };
   if (timeOutcome.kind === "invalid") return { ok: false, code: "bad_time" };
 
   const days = parseWeekdays(clean);

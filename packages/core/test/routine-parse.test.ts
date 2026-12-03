@@ -87,6 +87,65 @@ describe("parseRoutine (#83, #96)", () => {
   });
 });
 
+describe("parseRoutine review fixes (#176)", () => {
+  test("a bare hour with an evening or afternoon part of the day is read as PM, in both languages", () => {
+    const cases: Array<[string, RoutineRule]> = [
+      ["todas las noches a las 9", { kind: "daily", hour: 21, minute: 0 }],
+      ["cada noche a las 10:30", { kind: "daily", hour: 22, minute: 30 }],
+      ["todas las tardes a las 4", { kind: "daily", hour: 16, minute: 0 }],
+      ["los lunes y jueves en la tarde a las 3", { kind: "weekly", days: [1, 4], hour: 15, minute: 0 }],
+      ["every night at 9", { kind: "daily", hour: 21, minute: 0 }],
+      ["every evening at 7", { kind: "daily", hour: 19, minute: 0 }],
+      ["every afternoon at 2:15", { kind: "daily", hour: 14, minute: 15 }],
+      ["on Mondays in the afternoon at 3", { kind: "weekly", days: [1], hour: 15, minute: 0 }],
+      // An explicit marker, or an hour already past noon, is kept as written.
+      ["todas las noches a las 21", { kind: "daily", hour: 21, minute: 0 }],
+      ["every night at 12am", { kind: "daily", hour: 0, minute: 0 }],
+      ["cada mañana a las 7", { kind: "daily", hour: 7, minute: 0 }],
+      ["every morning at 7", { kind: "daily", hour: 7, minute: 0 }],
+    ];
+    for (const [words, expected] of cases) {
+      expect(parseRoutine(words, { now: NOW, timeZone: ZONE }), words).toEqual({ ok: true, rule: expected });
+    }
+  });
+
+  test("schedule words the rule can't hold return a code instead of a guess", () => {
+    const cases = [
+      "cada 2 horas los lunes",
+      "every 2 hours on Mondays",
+      "cada hora entre semana",
+      "every hour from 9 to 5",
+      "cada hora de 9 a 17",
+      "cada 30 minutos entre las 8 y las 12",
+      "every 15 minutes at night",
+      "cada hora a las 9",
+      "todos los días a las 9 y a las 18",
+      "every day at 9 and at 6pm",
+      "every day at noon and at 6pm",
+      "los lunes a las 8 y a las 20",
+    ];
+    for (const words of cases) {
+      expect(parseRoutine(words, { now: NOW, timeZone: ZONE }), words).toEqual({ ok: false, code: "unsupported_combination" });
+    }
+  });
+
+  test("a singular English day is a one off, not a weekly routine", () => {
+    for (const words of ["on Monday at 9", "remind me on Friday", "on Monday and Thursday at 9", "Friday at 5pm"]) {
+      expect(parseRoutine(words, { now: NOW, timeZone: ZONE }), words).toEqual({ ok: false, code: "unrecognized_schedule" });
+    }
+    const recurring: Array<[string, RoutineRule]> = [
+      ["every Friday", { kind: "weekly", days: [5], hour: 8, minute: 0 }],
+      ["each Monday at 9", { kind: "weekly", days: [1], hour: 9, minute: 0 }],
+      ["on Mondays", { kind: "weekly", days: [1], hour: 8, minute: 0 }],
+      ["Tuesdays and Thursdays at 10am", { kind: "weekly", days: [2, 4], hour: 10, minute: 0 }],
+      ["every Monday and Thursday at 9", { kind: "weekly", days: [1, 4], hour: 9, minute: 0 }],
+    ];
+    for (const [words, expected] of recurring) {
+      expect(parseRoutine(words, { now: NOW, timeZone: ZONE }), words).toEqual({ ok: true, rule: expected });
+    }
+  });
+});
+
 describe("nextRun floors and DST", () => {
   test("never schedules interval rules closer than 60m on battery or 15m while charging", () => {
     const fiveMin: RoutineRule = { kind: "every_minutes", minutes: 5 };

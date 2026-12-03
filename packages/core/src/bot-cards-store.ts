@@ -40,6 +40,11 @@ export interface BotCardsStore {
   open(botId?: string): Promise<BotCard[]>;
   /** Closes an open card. False when it wasn't open (already acted on, dismissed, or gone). */
   close(id: string, status: Exclude<BotCardStatus, "open">): Promise<boolean>;
+  /**
+   * #93: an open card's fields, replaced by code as what it shows changes (a folded handoff's count and state). False when
+   * it wasn't open.
+   */
+  update(id: string, fields: Record<string, unknown>): Promise<boolean>;
 }
 
 interface Row {
@@ -89,6 +94,14 @@ export function createBotCardsStore(sql: SqlPort, now: () => number): BotCardsSt
         const [row] = await tx.query<{ status: BotCardStatus }>("SELECT status FROM bot_cards WHERE id = ?", [id]);
         if (row?.status !== "open") return false;
         await tx.exec("UPDATE bot_cards SET status = ?, updated_at = ? WHERE id = ?", [status, now(), id]);
+        return true;
+      });
+    },
+    async update(id, fields) {
+      return sql.transaction(async (tx) => {
+        const [row] = await tx.query<{ status: BotCardStatus }>("SELECT status FROM bot_cards WHERE id = ?", [id]);
+        if (row?.status !== "open") return false;
+        await tx.exec("UPDATE bot_cards SET fields = ?, updated_at = ? WHERE id = ?", [JSON.stringify(fields), now(), id]);
         return true;
       });
     },

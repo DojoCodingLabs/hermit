@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type Rea
 import { AccessibilityInfo, ActivityIndicator, Alert, Animated, FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View, type ViewStyle } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { HERMIT_BOT_ID, outcomeCopyKey, type Bot, type ChatSummary, type PermissionMode } from "@hermit/core";
-import { chatReducer, continuable, initialChat, inputControl, replyBlocks, spokenAnnouncement, turnAnnouncement, type BotCardView, type ChatItem, type PostedResultView, type ChatState, type TurnWork } from "@hermit/runtime";
+import { chatReducer, continuable, initialChat, inputControl, replyBlocks, spokenAnnouncement, turnAnnouncement, type BotCardView, type ChatItem, type HandoffFoldView, type HandoffThreadView, type PostedResultView, type ChatState, type TurnWork } from "@hermit/runtime";
 type Reply = Extract<ChatItem, { kind: "assistant" }>;
 type PaymentReceipt = NonNullable<Reply["receipt"]>;
 import { useAppLock } from "../app-lock";
@@ -16,6 +16,7 @@ import { ApprovalSheet } from "../components/ApprovalSheet";
 import { BotAvatar } from "../components/BotAvatar";
 import { BotCards } from "../components/BotCards";
 import { ResultCards } from "../components/ResultCards";
+import { HandoffFolds, HandoffThreadSheet } from "../components/HandoffFolds";
 import { BotHeader } from "../components/BotHeader";
 import { BotProposalCard } from "../components/BotProposalCard";
 import { ChatMenuSheet } from "../components/ChatMenuSheet";
@@ -161,17 +162,26 @@ function Chat({ botId }: { botId: string }) {
   const [cardNote, setCardNote] = useState<string>();
   // #94: and the results it wrote for others, quoted and marked as its own.
   const [posted, setPosted] = useState<PostedResultView[]>([]);
+  // #93: and each chain of handoffs it is in, folded into one line of this chat; a tap opens the chain.
+  const [folds, setFolds] = useState<HandoffFoldView[]>([]);
+  const [thread, setThread] = useState<HandoffThreadView>();
   const loadCards = useCallback(async () => {
     if (!hermit) return;
     try {
-      const [list, own] = await Promise.all([hermit.cards.list(botId), hermit.cards.posted(botId)]);
+      const [list, own, lines] = await Promise.all([hermit.cards.list(botId), hermit.cards.posted(botId), sessionId ? hermit.cards.folds(botId, sessionId) : []]);
       setCards(list);
       setPosted(own);
+      setFolds(lines);
     } catch {
       setCards([]);
       setPosted([]);
+      setFolds([]);
     }
-  }, [hermit, botId]);
+  }, [hermit, botId, sessionId]);
+  const openThread = useCallback(async (id: string) => {
+    if (!hermit) return;
+    setThread(await hermit.cards.thread(id).catch(() => undefined));
+  }, [hermit]);
   const actionCards = useMemo(() => cards.filter((c): c is ActionCardView => c.kind !== "result"), [cards]);
   const resultCards = useMemo(() => cards.filter((c): c is ResultCardView => c.kind === "result"), [cards]);
   useFocusEffect(useCallback(() => void loadCards(), [loadCards]));
@@ -407,6 +417,7 @@ function Chat({ botId }: { botId: string }) {
         }}
         ListFooterComponent={chat.busy ? <LiveSteps chat={chat} seconds={seconds} /> : (
           <View>
+            <HandoffFolds folds={folds} onOpen={(id) => void openThread(id)} />
             <BotCards
               cards={actionCards}
               name={shown.name}
@@ -460,6 +471,7 @@ function Chat({ botId }: { botId: string }) {
         </View>
       </KeyboardAvoidingView>
       <ApprovalSheet />
+      <HandoffThreadSheet thread={thread} onClose={() => setThread(undefined)} />
       <ChatMenuSheet
         open={menuOpen}
         botName={shown.name}

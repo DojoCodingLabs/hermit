@@ -79,6 +79,11 @@ export interface HandoffDeps {
   cards?: BotCardsStore;
   /** The sender's latest chat, for a card whose sending session isn't known. */
   latestSession?(botId: string): Promise<string | undefined>;
+  /**
+   * #93: keeps the chain's folded line in each of its bots' chats up to date, after every change of one of its tasks.
+   * `from`: the chat a bot sent from. Without it, no line is kept.
+   */
+  fold?(contextId: string, opts?: { from?: { botId: string; sessionId: string } }): Promise<void>;
 }
 
 /** One turn the bus skills run in. */
@@ -209,6 +214,7 @@ export function createHandoffs(deps: HandoffDeps): Handoffs {
       senderModes.set(created.id, turn.mode);
       senderSessions.set(created.id, ctx.session.id);
       await log(created, "a2a.submitted");
+      await deps.fold?.(created.contextId, { from: { botId: from.id, sessionId: ctx.session.id } });
       schedule(created.id);
       state.ended = "forwarded";
       return end({
@@ -233,6 +239,7 @@ export function createHandoffs(deps: HandoffDeps): Handoffs {
       await deps.a2a.addArtifact({ taskId, senderBotId: botId, parts: [{ text: result }], kinds: [...(ctx.session.reads ?? [])] });
       await deps.a2a.setState(taskId, "TASK_STATE_COMPLETED");
       await log(task, "a2a.completed");
+      await deps.fold?.(task.contextId);
       state.ended = "replied";
       const sender = (await deps.roster()).find((b) => b.id === task.senderBotId);
       return end({
@@ -263,6 +270,7 @@ export function createHandoffs(deps: HandoffDeps): Handoffs {
       if (task.status.state !== "TASK_STATE_SUBMITTED") return out(task.status.state);
       await deps.a2a.setState(taskId, "TASK_STATE_WORKING");
       await log(task, "a2a.working");
+      await deps.fold?.(task.contextId);
 
       const request = task.history[0];
       const text = (request?.parts ?? []).map((p) => ("text" in p ? p.text : "")).filter(Boolean).join("\n");
@@ -305,6 +313,7 @@ export function createHandoffs(deps: HandoffDeps): Handoffs {
       const close = async (next: "TASK_STATE_COMPLETED" | "TASK_STATE_FAILED", reason: string, logged: string) => {
         await deps.a2a.setState(taskId, next, { reason });
         await log(task, logged);
+        await deps.fold?.(task.contextId);
         // Passed on to another bot: no card here, that bot's task is the result.
         if (reason !== "handoff.forwarded") await keepCard(next === "TASK_STATE_COMPLETED" ? "done" : "failed");
         return out(next, turn);

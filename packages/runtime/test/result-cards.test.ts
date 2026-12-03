@@ -29,9 +29,10 @@ const LINE = copy("es-419", "HM-CHAT-01.result.readLine", { name: "Viajes", time
 const payDecisions = async (w: World, sessionId: string) =>
   (await w.auditEntries()).filter((e) => e.sessionId === sessionId && e.skill === "pay" && e.event === "policy_decided").map((e) => e.decision);
 
+/** The result cards; a chain's folded lines (#93) are rows of their own. */
 const rows = (w: World) =>
   w.sql.query<{ id: string; bot_id: string; session_id: string; kind: string; fields: string; status: string }>(
-    "SELECT id, bot_id, session_id, kind, fields, status FROM bot_cards ORDER BY created_at, rowid",
+    "SELECT id, bot_id, session_id, kind, fields, status FROM bot_cards WHERE kind <> 'handoff_fold' ORDER BY created_at, rowid",
   );
 
 /** Hermit asks Viajes for trains and Viajes ends the task. Returns Hermit's chat, the task and Hermit's result card. */

@@ -2,7 +2,7 @@
 // no database, model or network. `scene.variant` picks a state where one screen has several (locked vault, empty list).
 import { DEFAULT_SPENDING_CAPS, HERMIT_BOT_ID, MAX_BOTS, MAX_BOT_NAME_CHARS, MAX_PINS, MAX_ROLE_CHARS, SKILL_GROUPS, nextRun, normalizeSite, parseRoutine, usdt, WALLET_NETWORK, type Bot, type Money, type PermissionMode, type RoutineRun } from "@hermit/core";
 import type { Recipe } from "@hermit/core";
-import { stepWords, typedWordOk, type BotCardView, type BotChange, type PostedResultView, type ResultRead, type BotProposalView, type BotRefusal, type NewBot, type RosterRow, type RoutineChange, type RoutinePreview, type RoutineView, type WebTaskState } from "@hermit/runtime";
+import { stepWords, typedWordOk, type BotCardView, type BotChange, type HandoffFoldView, type HandoffThreadView, type PostedResultView, type ResultRead, type BotProposalView, type BotRefusal, type NewBot, type RosterRow, type RoutineChange, type RoutinePreview, type RoutineView, type WebTaskState } from "@hermit/runtime";
 import { scene } from "../scene";
 import { fakeMailSend, fakeMailTurn, fakeSignIn } from "./mail";
 
@@ -630,6 +630,28 @@ let fakeCards: BotCardView[] = v === "cards" ? [
 const postedOf: Record<string, PostedResultView[]> = v !== "results" ? {} : {
   b1: [{ id: "t1", by: "Precios", forName: "Hermit", at: now - 25 * min, text: L("La olla de presión baja a 39.990 en la tienda de Lomas, y a 41.500 en la del centro.", "The pressure cooker is down to 39,990 at the Lomas store, and 41,500 downtown.") }],
 };
+// #93, "handoffs": Hermit asked Precios, who asked Noticias for a coupon, and Noticias answered: one chain of three
+// messages, folded into one line in Hermit's chat and in Precios's. Recetas is still working on another; a third waits
+// for tomorrow's budget. Code's facts in the lines; the bots' words only in the opened chain, under their names.
+const fold = (id: string, botId: string, otherBotId: string, name: string, count: number, state: HandoffFoldView["state"], ago: number): HandoffFoldView =>
+  ({ id, botId, contextId: `x-${id}`, otherBotId, name, count, state, at: now - ago });
+const foldsOf: Record<string, HandoffFoldView[]> = v !== "handoffs" ? {} : {
+  [HERMIT_BOT_ID]: [
+    fold("f1", HERMIT_BOT_ID, "b1", "Precios", 3, "done", 25 * min),
+    fold("f2", HERMIT_BOT_ID, "b3", "Recetas", 1, "working", 4 * min),
+    fold("f3", HERMIT_BOT_ID, "b2", "Noticias", 2, "waiting", 2 * hour),
+  ],
+  b1: [fold("f4", "b1", HERMIT_BOT_ID, "Hermit", 3, "done", 25 * min)],
+};
+const chainOne = (botId: string) => [
+  { id: "m1", botId: HERMIT_BOT_ID, by: "Hermit", text: L("Busca dónde está más barata la olla de presión esta semana.", "Find where the pressure cooker is cheapest this week."), at: now - 40 * min },
+  { id: "m2", botId: "b1", by: "Precios", text: L("Revisa si algún boletín trae un cupón para ollas de presión.", "Check whether any newsletter has a coupon for pressure cookers."), at: now - 38 * min },
+  { id: "m3", botId: "b2", by: "Noticias", text: L("El boletín de Lomas trae un cupón de 10% en ollas hasta el domingo.", "The Lomas newsletter has a 10% coupon on cookers until Sunday."), at: now - 25 * min },
+].map((m) => ({ ...m, own: m.botId === botId }));
+const threads: Record<string, HandoffThreadView> = {
+  f1: { id: "f1", botId: HERMIT_BOT_ID, name: "Precios", state: "done", messages: chainOne(HERMIT_BOT_ID) },
+  f4: { id: "f4", botId: "b1", name: "Hermit", state: "done", messages: chainOne("b1") },
+};
 const cardsApi = {
   list: (botId?: string) => Promise.resolve(fakeCards.filter((c) => botId === undefined || c.botId === botId)),
   review: ok("declined" as const),
@@ -650,6 +672,8 @@ const cardsApi = {
     return Promise.resolve({ kind: "read", answer: L("Precios encontró la olla a 39.990 en Lomas.", "Precios found the cooker at 39,990 in Lomas."), from: "Precios", line: L("Leí el resultado de Precios", "I read Precios's result") });
   },
   posted: (botId: string) => Promise.resolve([...(postedOf[botId] ?? [])]),
+  folds: (botId: string) => Promise.resolve([...(foldsOf[botId] ?? [])]),
+  thread: (id: string) => Promise.resolve(threads[id]),
 };
 
 const modesApi = {

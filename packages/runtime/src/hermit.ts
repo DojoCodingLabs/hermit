@@ -37,6 +37,7 @@ import { runAloneTurn, type AloneTurnInput, type AloneTurnLive, type AloneTurnRe
 import { createHandoffs, type HandoffDelivery } from "./handoffs.ts";
 import { cardView, reviewCard } from "./suggestion-cards.ts";
 import { postedResults, readResult } from "./result-cards.ts";
+import { createHandoffFolds } from "./handoff-folds.ts";
 
 /**
  * The phone's composition root for the first win. The app supplies adapters for each port;
@@ -649,10 +650,13 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
   const a2a = createA2aStore(sql, ports.now, ports.newId);
   // #92, #94: the cards in bots' chats. A handoff's result is kept here when its task ends.
   const cardsStore = createBotCardsStore(sql, ports.now);
+  // #93: each chain of handoffs, folded into one line in its bots' chats.
+  const folds = createHandoffFolds({ a2a, cards: cardsStore, sessions, newId: ports.newId });
   const handoffs = createHandoffs({
     a2a,
     cards: cardsStore,
     latestSession: (botId) => sessions.latest(botId),
+    fold: (contextId, opts) => folds.refresh(contextId, opts),
     roster: () => store.list(),
     enabled: messagingOn,
     audit,
@@ -1261,6 +1265,8 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
       readTurn,
     }, cardId, sessionId, question),
     posted: (botId) => postedResults({ sql, a2a, store }, botId),
+    folds: async (botId, sessionId) => folds.list(botId, sessionId, new Map((await store.list()).map((b) => [b.id, b.name]))),
+    thread: async (cardId) => folds.thread(cardId, new Map((await store.list()).map((b) => [b.id, b.name]))),
   };
 
   const api: Hermit = {

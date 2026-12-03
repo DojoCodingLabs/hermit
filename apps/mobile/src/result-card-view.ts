@@ -8,7 +8,7 @@ type Translate = (key: string, vars?: Record<string, string>) => string;
 export type ResultCardView = Extract<BotCardView, { kind: "result" }>;
 
 /** The clock for a result from today ("6:00 p.m."), else the day with it ("Ayer, 6:00 p.m."). */
-function timeWords(at: number, now: number, locale: string, t: Translate): string {
+export function timeWords(at: number, now: number, locale: string, t: Translate): string {
   const w = when(at, now, locale);
   return w.key === "common.when.now" || w.key === "common.when.minutes" || w.key === "common.when.today" ? timeOf(at, locale) : t(w.key, w.vars);
 }

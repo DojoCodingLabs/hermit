@@ -80,4 +80,14 @@ describe("bot cards store (#92)", () => {
     await bots.remove("b1");
     expect((await sql.query<{ id: string }>("SELECT id FROM bot_cards ORDER BY id")).map((r) => r.id)).toEqual(["c3"]);
   });
+  test("#93: an open card's fields change in place, code's values only; a closed card's don't", async () => {
+    await cards.add({ id: "f1", botId: "b1", sessionId: "s1", kind: "handoff_fold", fields: { contextId: "x1", count: 1, state: "working" }, kinds: [] });
+    clock += 1000;
+    expect(await cards.update("f1", { contextId: "x1", count: 3, state: "done" })).toBe(true);
+    expect(await cards.get("f1")).toMatchObject({ fields: { contextId: "x1", count: 3, state: "done" }, status: "open", createdAt: NOW, updatedAt: NOW + 1000 });
+    await cards.close("f1", "expired");
+    expect(await cards.update("f1", { contextId: "x1", count: 4 })).toBe(false);
+    expect(await cards.update("nope", {})).toBe(false);
+    expect((await cards.get("f1"))!.fields).toEqual({ contextId: "x1", count: 3, state: "done" });
+  });
 });

@@ -110,6 +110,39 @@ export interface HermitCards {
   read(cardId: string, sessionId: string, question?: string): Promise<ResultRead>;
   /** #94: the results a bot wrote for others, newest first, for its own chat, quoted and marked as its own. */
   posted(botId: string): Promise<PostedResultView[]>;
+  /** #93: the folded handoff lines in `botId`'s chat `sessionId`, oldest first. Never part of any chat's history. */
+  folds(botId: string, sessionId: string): Promise<HandoffFoldView[]>;
+  /** #93: a folded line, opened: its chain's messages in order, each with the bot that wrote it. */
+  thread(cardId: string): Promise<HandoffThreadView | undefined>;
+}
+
+/** #93: a chain's state as its line says it. waiting: code holds it for a budget that comes back tomorrow. */
+export type HandoffFoldState = "working" | "done" | "failed" | "waiting";
+
+/**
+ * #93: one chain of handoffs, folded into one line of a bot's chat: the other bot (`name` from the roster), how many
+ * messages, the state and when it last changed. Code's facts only.
+ */
+export interface HandoffFoldView {
+  id: string;
+  /** The bot whose chat shows it. */
+  botId: string;
+  contextId: string;
+  otherBotId: string;
+  name: string;
+  count: number;
+  state: HandoffFoldState;
+  at: number;
+}
+
+/** #93: a folded line, opened. `own`: written by the bot whose chat it is; every other message is another bot's words. */
+export interface HandoffThreadView {
+  id: string;
+  botId: string;
+  /** The other bot of the line. */
+  name: string;
+  state: HandoffFoldState;
+  messages: Array<{ id: string; botId: string; by: string; own: boolean; text: string; at: number }>;
 }
 
 /** A result a bot wrote, shown only in its own chat, quoted and marked as its own. */

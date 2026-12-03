@@ -72,6 +72,13 @@ export const shots = [
   // #94: result cards (code's facts only) in the chat that asked, and a bot's own result, quoted and marked, in its chat.
   core({ id: "HM-BOT-02", name: "HM-BOT-02 Result cards in Hermit's chat", route: "chat", variant: "results", params: { bot: "hermit" }, file: "bot-chat-results" }),
   core({ id: "HM-BOT-02", name: "HM-BOT-02 A bot's own result, marked, in its chat", route: "chat", variant: "results", params: { bot: "b1" }, file: "bot-chat-results-own" }),
+  // #93: each chain of handoffs folded into one line of code's words in both bots' chats; a tap opens the chain.
+  core({ id: "HM-BOT-02", name: "HM-BOT-02 Folded handoffs in Hermit's chat", route: "chat", variant: "handoffs", params: { bot: "hermit" }, file: "bot-chat-handoffs" }),
+  core({ id: "HM-BOT-02", name: "HM-BOT-02 A folded handoff in the other bot's chat", route: "chat", variant: "handoffs", params: { bot: "b1" }, file: "bot-chat-handoffs-other" }),
+  core({ id: "HM-BOT-02", name: "HM-BOT-02 A folded handoff, opened", route: "chat", variant: "handoffs", params: { bot: "hermit" }, file: "bot-chat-handoffs-thread", act: async (page) => {
+    await page.getByLabel(/^(3 mensajes con Precios|3 messages with Precios)\./).first().click({ timeout: 5000 });
+    await page.waitForTimeout(900);
+  } }),
   core({ id: "HM-BOT-02", name: "HM-BOT-02 Bot chat in Don't ask (red chip)", route: "chat", variant: "modes", params: { bot: "b3" }, file: "bot-chat-dontask" }),
   core({ id: "HM-BOT-02", name: "HM-BOT-02 Bot chat with a suggestion card and a payment note (#92)", route: "chat", variant: "cards", params: { bot: "b1" }, file: "bot-chat-cards" }),
   other({ id: "HM-BOT-02", name: "HM-BOT-02 Bot chat in Auto (amber chip)", route: "chat", variant: "modes", params: { bot: "b2" }, file: "bot-chat-auto" }),

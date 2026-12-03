@@ -226,6 +226,23 @@ describe("the switch: Bots can message each other", () => {
     expect(w.requests.map(busLine)).toEqual([undefined, undefined, undefined, undefined]);
   });
 
+  test("#201: off, words that hand work to a bot on the roster get HM-BOT-02.handoff.off from code, in the user's language, and nothing runs", async () => {
+    const w = await setup([]);
+    await w.hermit.handoffs.setEnabled(false);
+    expect(await w.hermit.send(await w.hermit.resumeSession(), "pídele a Viajes que busque hoteles en Lima")).toMatchObject({ kind: "reply", text: say("HM-BOT-02.handoff.off") });
+    expect(await w.hermit.send(await w.hermit.resumeSession("b1"), "ask Recetas to plan dinner for Saturday")).toMatchObject({ kind: "reply", text: copy("en", "HM-BOT-02.handoff.off") });
+    expect(await w.hermit.send(await w.hermit.resumeSession("b2"), "dile a Hermit que me recuerde comprar pan")).toMatchObject({ kind: "reply", text: say("HM-BOT-02.handoff.off") });
+    expect(w.requests).toEqual([]);
+    expect(await tasks(w)).toEqual([]);
+  });
+
+  test("#201: off, a name that isn't a bot routes as before, to the model", async () => {
+    const w = await setup(['{"choice":"respond"}', "Claro."]);
+    await w.hermit.handoffs.setEnabled(false);
+    expect(await w.hermit.send(await w.hermit.resumeSession("b1"), "pídele a Ana que traiga el mapa")).toMatchObject({ kind: "reply", text: "Claro." });
+    expect(w.requests.length).toBeGreaterThan(0);
+  });
+
   test("a call that still comes, from a turn that started while it was on, is refused with HM-BOT-02.handoff.off", async () => {
     const w = await setup([MSG("Viajes", "Busca trenes")], { hold: true });
     const sent = w.hermit.send(await w.hermit.resumeSession(), "pídele a Viajes que busque trenes");

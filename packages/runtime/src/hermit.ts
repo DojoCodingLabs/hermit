@@ -985,8 +985,10 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
     const cage = { ...cageFor(bot, await botsApi.modes.global()), bus: await messagingOn() };
     const { menu: held, withheld } = botMenu(menu, cage);
     // #90: message_bot, its menu line naming the bots this one can reach from their Agent Cards; none to reach, none.
-    const cards = cage.bus ? await handoffs.reachable(bot.id) : [];
-    if (cards.length) held.push(messageBotFor(cards));
+    // #201: with "Bots can message each other" off it is withheld instead, so words that hand work to a bot on the roster
+    // (the router's handoff hint) get code's HM-BOT-02.handoff.off and the model never runs.
+    const cards = await handoffs.reachable(bot.id);
+    if (cards.length) (cage.bus ? held : withheld).push(messageBotFor(cards));
     // Security review 00:40: the snapshot never comes without what its notes were read from.
     const notes = await memory.forBot(bot.id).snapshot();
     const role = roleFor(bot);
@@ -999,8 +1001,9 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
     };
   };
 
-  /** HM-BOT-02: what a bot can't do, in code's words, by the group of the skill it lacks. Without the copy, the model words it. */
+  /** HM-BOT-02: what a bot can't do, in code's words, by the group of the skill it lacks, or the switch for message_bot (#201). Without the copy, the model words it. */
   const withheldAnswer = (turn: BotTurn, skill: SkillId, language: "es-419" | "en"): string | undefined => {
+    if (skill === "message_bot") return ports.copy?.(language, "HM-BOT-02.handoff.off");
     const group = turn.withheld.find((s) => s.id === skill)?.group;
     if (!group || !ports.copy) return undefined;
     return ports.copy(language, "HM-BOT-02.withheld", { what: ports.copy(language, `HM-BOT-02.what.${group}`) });

@@ -125,12 +125,12 @@ export interface SendNewTaskInput {
   contextId: string;
   senderBotId: string;
   receiverBotId: string;
-  hop?: number;
   parentTaskId?: string;
   messageId?: string;
   parts: readonly Part[];
   referenceTaskIds?: readonly string[];
   kinds?: readonly ReadKind[];
+  /** A reason code (`REASON_CODE`), never free text: it may later reach the signed log and code-written cards. */
   reason?: string;
 }
 
@@ -164,7 +164,8 @@ export type A2aErrorCode =
   | "missing_parent"
   | "context_mismatch"
   | "same_bot"
-  | "invalid_sender";
+  | "invalid_sender"
+  | "bad_reason";
 
 export class A2aError extends Error {
   readonly code: A2aErrorCode;
@@ -236,6 +237,17 @@ function validateKinds(kinds: readonly ReadKind[] | undefined): string {
     throw new A2aError("bad_read_kinds", "Invalid read provenance kind on A2A message.");
   }
   return encodeReadKinds(list);
+}
+
+/** A reason is a short code such as `hop_cap` or `handoff.trip`, so model or bot words can never land in the record. */
+export const REASON_CODE = /^[a-z][a-z0-9_.]{0,39}$/;
+
+function validateReason(reason: string | undefined): string | null {
+  if (reason === undefined) return null;
+  if (typeof reason !== "string" || !REASON_CODE.test(reason)) {
+    throw new A2aError("bad_reason", "An A2A task reason must be a reason code, not free text.");
+  }
+  return reason;
 }
 
 function validateParticipant(task: TaskRow, senderBotId: string): void {
@@ -334,6 +346,7 @@ export function createA2aStore(sql: SqlPort, now: () => number = Date.now, newId
       const parts = validateParts(input.parts);
       const kinds = validateKinds(input.kinds);
       const refs = [...(input.referenceTaskIds ?? [])];
+      const reason = "taskId" in input ? null : validateReason(input.reason);
 
       if ("taskId" in input) {
         return sql.transaction(async (tx) => {
@@ -357,17 +370,18 @@ export function createA2aStore(sql: SqlPort, now: () => number = Date.now, newId
       }
 
       return sql.transaction(async (tx) => {
-        let hop = input.hop;
+        // Hop is derived in code, never taken from the caller (#81 point 4, spec 6.5).
         if (input.parentTaskId !== undefined) {
           const [parent] = await tx.query<TaskRow>("SELECT * FROM a2a_tasks WHERE id = ?", [input.parentTaskId]);
           if (!parent) throw new A2aError("missing_parent", `No parent task ${input.parentTaskId}.`);
           if (parent.context_id !== input.contextId) {
             throw new A2aError("context_mismatch", "Parent task belongs to a different contextId.");
           }
-          hop ??= parent.hop + 1;
         }
-        const resolvedHop = hop ?? 1;
-        if (!Number.isInteger(resolvedHop) || resolvedHop < 1 || resolvedHop > MAX_A2A_HOPS) {
+        // Every task in a contextId is one more hop, with or without a parent, so a chain can't restart its count.
+        const [deepest] = await tx.query<{ hop: number | null }>("SELECT MAX(hop) AS hop FROM a2a_tasks WHERE context_id = ?", [input.contextId]);
+        const hop = (deepest?.hop ?? 0) + 1;
+        if (hop > MAX_A2A_HOPS) {
           throw new A2aError("bad_hop", `Hop count must be between 1 and ${MAX_A2A_HOPS}.`);
         }
 
@@ -375,7 +389,7 @@ export function createA2aStore(sql: SqlPort, now: () => number = Date.now, newId
         const at = now();
         await tx.exec(
           "INSERT INTO a2a_tasks (id, context_id, sender_bot_id, receiver_bot_id, state, hop, parent_task_id, reason, created_at, updated_at) VALUES (?, ?, ?, ?, 'TASK_STATE_SUBMITTED', ?, ?, ?, ?, ?)",
-          [taskId, input.contextId, input.senderBotId, input.receiverBotId, resolvedHop, input.parentTaskId ?? null, input.reason ?? null, at, at],
+          [taskId, input.contextId, input.senderBotId, input.receiverBotId, hop, input.parentTaskId ?? null, reason, at, at],
         );
         await tx.exec(
           "INSERT INTO a2a_messages (id, task_id, kind, sender_bot_id, parts, reference_task_ids, kinds, created_at) VALUES (?, ?, 'message', ?, ?, ?, ?, ?)",
@@ -395,7 +409,7 @@ export function createA2aStore(sql: SqlPort, now: () => number = Date.now, newId
           throw new A2aError("invalid_transition", `Cannot transition A2A task ${taskId} from ${task.state} to ${nextState}.`);
         }
         const at = now();
-        const reason = opts && "reason" in opts ? (opts.reason ?? null) : task.reason;
+        const reason = opts && "reason" in opts ? validateReason(opts.reason) : task.reason;
         await tx.exec("UPDATE a2a_tasks SET state = ?, reason = ?, updated_at = ? WHERE id = ?", [nextState, reason, at, taskId]);
         const [updated] = await tx.query<TaskRow>("SELECT * FROM a2a_tasks WHERE id = ?", [taskId]);
         return (await hydrateOne(tx, updated))!;

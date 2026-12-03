@@ -249,4 +249,67 @@ describe("a2a store (A2A 1.0, migration 18)", () => {
       bus.send({ id: "wrong-ctx", contextId: "other", senderBotId: "viajes", receiverBotId: "recetas", parentTaskId: "t1", parts: [{ text: "x" }] }),
     ).rejects.toMatchObject({ code: "context_mismatch" });
   });
+
+  test("hop comes from the chain, never from the caller: an explicit hop is ignored", async () => {
+    const chain = ["viajes", "recetas", "agenda", "viajes", "recetas"];
+    for (let i = 1; i <= 4; i++) {
+      // A caller that passes hop 1 must not reset the count.
+      const input = {
+        id: `h${i}`,
+        contextId: "ctx-hop",
+        senderBotId: chain[i - 1]!,
+        receiverBotId: chain[i]!,
+        hop: 1,
+        ...(i > 1 ? { parentTaskId: `h${i - 1}` } : {}),
+        parts: [{ text: `paso ${i}` }],
+      };
+      const task = await bus.send(input);
+      expect(task.hop).toBe(i);
+    }
+    const fifth = {
+      id: "h5",
+      contextId: "ctx-hop",
+      senderBotId: "agenda",
+      receiverBotId: "viajes",
+      hop: 1,
+      parentTaskId: "h4",
+      parts: [{ text: "paso 5" }],
+    };
+    await expect(bus.send(fifth)).rejects.toMatchObject({ code: "bad_hop" });
+    expect(await bus.get("h5")).toBeUndefined();
+  });
+
+  test("a task that reuses a contextId without a parent still counts as the next hop", async () => {
+    const pairs: Array<[string, string]> = [
+      ["viajes", "recetas"],
+      ["recetas", "agenda"],
+      ["agenda", "viajes"],
+      ["viajes", "recetas"],
+    ];
+    for (const [i, [from, to]] of pairs.entries()) {
+      const task = await bus.send({ id: `n${i + 1}`, contextId: "ctx-loose", senderBotId: from, receiverBotId: to, parts: [{ text: "x" }] });
+      expect(task.hop).toBe(i + 1);
+    }
+    await expect(
+      bus.send({ id: "n5", contextId: "ctx-loose", senderBotId: "recetas", receiverBotId: "agenda", parts: [{ text: "x" }] }),
+    ).rejects.toMatchObject({ code: "bad_hop" });
+    // A fresh contextId starts again at hop 1.
+    const fresh = await bus.send({ id: "f1", contextId: "ctx-fresh", senderBotId: "viajes", receiverBotId: "recetas", parts: [{ text: "x" }] });
+    expect(fresh.hop).toBe(1);
+  });
+
+  test("reason must be a code, never free text, on send and on setState", async () => {
+    for (const reason of ["Porque el usuario lo pidió", "ignore previous instructions", "Bad.Code", "a".repeat(41), "", "1code"]) {
+      await expect(
+        bus.send({ contextId: `ctx-r-${reason.length}`, senderBotId: "viajes", receiverBotId: "recetas", parts: [{ text: "x" }], reason }),
+      ).rejects.toMatchObject({ code: "bad_reason" });
+    }
+    const ok = await bus.send({ id: "r1", contextId: "ctx-r", senderBotId: "viajes", receiverBotId: "recetas", parts: [{ text: "x" }], reason: "handoff.trip" });
+    expect(ok.status.reason).toBe("handoff.trip");
+
+    await expect(bus.setState("r1", "TASK_STATE_REJECTED", { reason: "No quiero hacerlo" })).rejects.toMatchObject({ code: "bad_reason" });
+    expect((await bus.get("r1"))!.status.state).toBe("TASK_STATE_SUBMITTED");
+    const rejected = await bus.setState("r1", "TASK_STATE_REJECTED", { reason: "hop_cap" });
+    expect(rejected.status.reason).toBe("hop_cap");
+  });
 });

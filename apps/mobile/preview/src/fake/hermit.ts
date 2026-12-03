@@ -90,6 +90,30 @@ async function send(_session: string, _text: string, live?: { onToken?(t: string
     const offer = routineOffers[v === "routine-proposal" ? "ro1" : "ro2"]!;
     return { kind: "reply", text: L(offer.tainted ? "Armé esta rutina después de leer texto de otras personas, así que no se crea con un toque. Ábrela con Revisar y confírmala antes de guardarla." : "Te propongo esta rutina. No se crea nada hasta que toques Crear.", offer.tainted ? "I drafted this routine after reading other people's text, so it can't be created in one tap. Open it with Review and confirm it before it's saved." : "Here's the routine I'd set up. Nothing is created until you tap Create."), routineProposal: offer, ...(offer.tainted ? { tainted: true } : {}) };
   }
+  // #100: Hermit's report on its bots after today's catch-up, and the offer of a bot for a request with a schedule.
+  if (v === "report") {
+    ev({ kind: "picked", skill: "read_messages" });
+    ev({ kind: "executed", skill: "read_messages", ok: true });
+    return {
+      kind: "reply",
+      text: L("Tienes un mensaje nuevo:\n• Carla Rojas: «¿Nos vemos el jueves a las 7?»", "You have one new message:\n• Carla Rojas: «Are we meeting Thursday at 7?»"),
+      tainted: true,
+      report: {
+        news: [
+          { botId: "b1", name: "Precios", at: now - 20 * min, results: 2, pending: 1, money: false, login: false, failed: [] },
+          { botId: "b2", name: "Viajes", at: now - 2 * hour, results: 0, pending: 0, money: true, login: false, failed: [now - 2 * hour] },
+          { botId: "b3", name: "Entrenador", at: now - 3 * hour, results: 0, pending: 0, money: false, login: false, failed: [], checkIn: "idle" },
+        ],
+        quiet: [L("Recetas", "Recipes")],
+        summary: { answer: L("Precios vio que la cafetera bajó a 89 dólares en dos tiendas.", "Precios saw the coffee maker drop to 89 dollars in two shops."), quotes: [] },
+      },
+    };
+  }
+  if (v === "offer") {
+    ev({ kind: "picked", skill: "add_reminder" });
+    ev({ kind: "executed", skill: "add_reminder", ok: true });
+    return { kind: "reply", text: L("Listo, te lo recuerdo cada mañana a las 8:00.", "Done, I'll remind you every morning at 8:00."), botOffer: { words: L("revisa el clima cada mañana", "check the weather every morning") } };
+  }
   // HM-CHAT-01: Hermit proposes a bot; the card is drawn by the app from the proposal's fields.
   if (v === "proposal" || v === "proposal-tainted") {
     ev({ kind: "words" });
@@ -373,6 +397,13 @@ const briefing = {
   ],
   suggestions: [{ id: "sg1", job: "messages", kind: "reply_draft", skill: "reply_message", args: {}, argsHash: "x", tainted: true, taintKind: "inbound_message", vars: { who: "Carla Rojas", subject: L("el jueves a las 7", "Thursday at 7") }, status: "pending", createdAt: now - 6 * hour }],
   refusals: [{ job: "messages", skill: "pay", at: now - 6 * hour }],
+  // #100: the bots' part, after the night's own sections.
+  ...(v === "bots" ? {
+    bots: [
+      { botId: "b1", name: "Precios", at: now - 7 * hour, results: 3, pending: 1, money: false, login: false, failed: [], quote: L("La cafetera bajó a 89 dólares en dos tiendas.", "The coffee maker dropped to 89 dollars in two shops.") },
+      { botId: "b3", name: "Entrenador", at: now - 9 * hour, results: 0, pending: 0, money: false, login: false, failed: [now - 9 * hour], checkIn: "idle" },
+    ],
+  } : {}),
 };
 
 // --- Connectors (HM-CONN-03 to HM-CONN-05) -------------------------------------------------------------------------
@@ -858,6 +889,12 @@ export const fakeHermit = {
   },
   lastTurn: ok({ profile: "botpsy-1.7b-q4", firstActionMs: 1840, totalMs: 6420 }),
   page: (id: string) => (id === "p1" ? page : undefined),
+  checkIns: {
+    list: ok(v === "bots" || v === "report" ? [{ botId: "b3", name: "Entrenador", state: "idle", at: now - 3 * hour }] : []),
+    keep: ok(true),
+    pause: ok(true),
+  },
+  offers: { noThanks: ok(undefined) },
   night: {
     settings: ok(v === "off" ? { ...nightSettings, enabled: false } : nightSettings),
     saveSettings: ok([]),

@@ -203,6 +203,8 @@ export const shots = [
     await page.waitForTimeout(500);
     await typeRoutine({ "es-419": "Los viernes junta los cupones", en: "On Fridays gather the coupons" })(page);
   } }),
+  core({ id: "HM-CHAT-01", name: "HM-CHAT-01 Hermit's report on its bots after the catch-up, with a check-in (#100)", route: "chat", variant: "report", params: (lang) => ({ bot: "hermit", say: lang === "en" ? "What's new?" : "¿Qué hay de nuevo?" }), wait: 1800, file: "bot-report" }),
+  core({ id: "HM-CHAT-01", name: "HM-CHAT-01 The offer of a bot for a request with a schedule (#100)", route: "chat", variant: "offer", params: (lang) => ({ bot: "hermit", say: lang === "en" ? "Remind me to check the weather every morning" : "Recuérdame revisar el clima cada mañana" }), wait: 1800, file: "bot-offer" }),
   core({ id: "HM-CHAT-01", name: "HM-CHAT-01 A bot proposal card", route: "chat", variant: "proposal", params: (lang) => ({ bot: "hermit", say: lang === "en" ? "Make me a bot that compares prices" : "Créame un bot que compare precios" }), wait: 1800, file: "bot-proposal-card" }),
   core({ id: "HM-CHAT-01", name: "HM-CHAT-01 A routine proposal card in a bot's chat (#98)", route: "chat", variant: "routine-proposal", params: (lang) => ({ bot: "b1", say: lang === "en" ? "Check moka pot prices every hour" : "Revisa los precios de cafeteras cada hora" }), wait: 1800, file: "routine-proposal-card" }),
   core({ id: "HM-CHAT-01", name: "HM-CHAT-01 A routine proposal card drafted after reading outside text (#98)", route: "chat", variant: "routine-proposal-tainted", params: (lang) => ({ bot: "b1", say: lang === "en" ? "Look for deals on that page every day at 8" : "Busca ofertas en esa página todos los días a las 8" }), wait: 1800, file: "routine-proposal-card-tainted" }),
@@ -356,6 +358,10 @@ export const shots = [
   other({ id: "HM-NIGHT-01", name: "Night shift", route: "night" }),
   other({ id: "HM-NIGHT-01", name: "Night shift, off", route: "night", variant: "off" }),
   other({ id: "HM-NIGHT-02", name: "Morning briefing", route: "briefing" }),
+  core({ id: "HM-NIGHT-02", name: "Morning briefing with the bots' sections (#100)", route: "briefing", variant: "bots", file: "briefing-bots", act: async (page) => {
+    await page.getByText(/^(Novedades de Precios|News from Precios)$/).first().scrollIntoViewIfNeeded({ timeout: 5000 });
+    await page.waitForTimeout(400);
+  } }),
   other({ id: "HM-NIGHT-02", name: "Morning briefing, none yet", route: "briefing", variant: "empty" }),
 
   // Connections

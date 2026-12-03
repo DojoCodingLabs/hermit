@@ -19,6 +19,7 @@ import { HandoffFolds, HandoffThreadSheet } from "../components/HandoffFolds";
 import { BotHeader } from "../components/BotHeader";
 import { BotProposalCard } from "../components/BotProposalCard";
 import { RoutineProposalCard } from "../components/RoutineProposalCard";
+import { BotOffer, BotReport } from "../components/BotReport";
 import { ChatMenuSheet } from "../components/ChatMenuSheet";
 import { Icon, type IconName } from "../components/Icon";
 import { Badge, Btn, Group, Label, LinkText, Row, Stage, T, Tile, typeStyle, WholeAddress } from "../components/kit";
@@ -894,6 +895,11 @@ function Bubble({ item, onChoose, tail, onContinue }: { item: ChatItem; onChoose
             // #98: the bot's routine offer as a card the app draws (code's labels and rule, the instruction quoted).
             <RoutineProposalCard proposal={item.routineProposal} />
           ) : null}
+          {item.kind === "assistant" && item.report ? (
+            // #100: Hermit's report on its bots, after today's answer: code's words, the summary quoted and marked.
+            <BotReport report={item.report} />
+          ) : null}
+          {item.kind === "assistant" && item.botOffer ? <BotOffer words={item.botOffer.words} /> : null}
           {item.kind === "assistant" && item.mail ? (
             // SL-48 and SL-49: the emails this answer used, the search results, or the draft, from the app's mail data.
             <ThreadLink href={MAIL_LINK[item.mail].href} icon={MAIL_LINK[item.mail].icon} label={t(MAIL_LINK[item.mail].label)} />

@@ -1,3 +1,4 @@
+import { botNewsLines, isBotNews, type BotNewsLine } from "./bot-news.ts";
 import type { Briefing, BriefingItem, SuggestionStatus } from "./briefing.ts";
 import { blockers, type DeviceState } from "./conditions.ts";
 import { JOB_NEEDS_NETWORK, NIGHT_JOBS, validateNightSettings, type NightJobId, type NightSettings } from "./settings.ts";
@@ -59,6 +60,38 @@ export interface BriefingView {
   log: Array<{ job: NightJobId; jobKey: string; statusKey: string; reasonKey?: string }>;
   /** Steps refused because no one could approve them, listed by skill. */
   refusals: Array<{ skill: string; key: "HM-NIGHT-02.refused" }>;
+  /**
+   * #100: the bots' part, drawn after the night's own sections: a section per bot with news, in code's words, its own
+   * words only as `quote` (other people's text, under the untrusted note), and a link to its chat. `emptyKey` when none
+   * had news. Absent without bots or in an older briefing.
+   */
+  bots?: { sections: BotSectionView[]; emptyKey?: "HM-NIGHT-02.sectionEmpty.bots" };
+}
+
+export interface BotSectionView {
+  botId: string;
+  titleKey: "HM-NIGHT-02.section.bot";
+  vars: { name: string };
+  lines: BotNewsLine[];
+  quote?: string;
+  /** Opens the bot's own chat, where its words are. */
+  openKey: "HM-NIGHT-02.botOpen";
+  /** The idle check-in waits for Keep or Pause; the screen offers them while it still waits. */
+  checkIn?: "idle" | "paused";
+}
+
+function botsView(news: readonly unknown[] | undefined): BriefingView["bots"] {
+  if (!news) return undefined;
+  const sections = news.filter(isBotNews).map((n): BotSectionView => ({
+    botId: n.botId,
+    titleKey: "HM-NIGHT-02.section.bot",
+    vars: { name: n.name },
+    lines: botNewsLines(n),
+    ...(n.quote ? { quote: n.quote } : {}),
+    openKey: "HM-NIGHT-02.botOpen",
+    ...(n.checkIn ? { checkIn: n.checkIn } : {}),
+  }));
+  return sections.length ? { sections } : { sections, emptyKey: "HM-NIGHT-02.sectionEmpty.bots" };
 }
 
 const TAINT_KEY: Record<string, string> = { email: "HM-NIGHT-02.fromEmail", inbound_message: "HM-NIGHT-02.fromMessages", web: "HM-NIGHT-02.fromWeb" };
@@ -95,5 +128,6 @@ export function briefingView(b: Briefing | undefined): BriefingView {
       ...(j.reason ? { reasonKey: `HM-NIGHT-02.reason.${j.reason}` } : {}),
     })),
     refusals: b.refusals.map((r) => ({ skill: r.skill, key: "HM-NIGHT-02.refused" as const })),
+    ...(b.bots ? { bots: botsView(b.bots) } : {}),
   };
 }

@@ -3,6 +3,7 @@ import { decide, type AuditInput, type PolicyRule } from "@hermit/cage";
 import { wrapUntrusted, type AuditSink, type SkillResult, type SkillRuntime } from "@hermit/agent";
 import { catchUpItems, mailCountLine, mailReply } from "@hermit/model";
 import { emailOf } from "@hermit/skills";
+import type { BotNews } from "./bot-news.ts";
 import type { Briefing, BriefingItem, BriefingSection, JobReport, Refusal, Suggestion } from "./briefing.ts";
 import { blockers, type DeviceState, type PauseReason } from "./conditions.ts";
 import { nightRules } from "./rules.ts";
@@ -45,6 +46,11 @@ export interface NightDeps {
   events?: { record(e: { name: "EVT-NIGHT-01"; sessionId?: string; props: Record<string, string> }): Promise<void> };
   /** The debug "run now" on HM-NIGHT-01: ignores the window and the screen check, never heat, battery or the charger. */
   manual?: boolean;
+  /**
+   * #100 (spec 6.8): each bot's news since the briefing before `date`, read from the bots' records. It runs no bot and
+   * reads no bot's words into any model call. Undefined when the user has no bots.
+   */
+  botNews?(date: string): Promise<BotNews[] | undefined>;
   /**
    * SL-26 with Q69: true once "Delete everything" began. Checked before every job, between steps and before
    * every write; the pass then stops with NightAborted and writes nothing more.
@@ -369,6 +375,13 @@ export async function runNightShift(settings: NightSettings, unguarded: NightDep
       if (out.reason !== "no_wifi") stop = out.reason;
     }
     await deps.onProgress?.(b);
+  }
+  // #100: the bots' part, read again on every pass so the morning sees the latest. It never fails the night.
+  if (deps.botNews) {
+    stopIfAborted(deps);
+    const bots = await deps.botNews(date).catch(() => undefined);
+    b = { ...b, ...(bots ? { bots } : {}) };
+    if (!bots) delete b.bots;
   }
   // A run that ended without a guard tripping clears the stop of an earlier wake.
   b = { ...b, stop };

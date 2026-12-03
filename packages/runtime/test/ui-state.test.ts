@@ -338,3 +338,14 @@ describe("a bot proposal (multi-bot contracts)", () => {
     expect(s.items.at(-1)).toMatchObject({ kind: "assistant", botProposal: PROPOSAL });
   });
 });
+
+describe("Hermit's report and offer (#100)", () => {
+  const sent = chatReducer(initialChat, { type: "send", id: "u1", text: "¿qué hay de nuevo?" });
+  test("a reply's report and its offer reach its chat item", () => {
+    const report = { news: [{ botId: "b1", name: "Viajes", at: 1, results: 1, pending: 0, money: false, login: false, failed: [] }], quiet: [] };
+    const s = chatReducer(sent, { type: "finished", id: "m2", view: { kind: "reply", text: "No tienes mensajes nuevos.", report } });
+    expect(s.items.at(-1)).toMatchObject({ kind: "assistant", text: "No tienes mensajes nuevos.", report });
+    const o = chatReducer(sent, { type: "finished", id: "m3", view: { kind: "reply", text: "Listo.", botOffer: { words: "cada mañana" } } });
+    expect(o.items.at(-1)).toMatchObject({ kind: "assistant", botOffer: { words: "cada mañana" } });
+  });
+});

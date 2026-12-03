@@ -1,4 +1,5 @@
 import type { NotifierPort, SqlPort, TaintSource } from "@hermit/core";
+import type { BotNews } from "./bot-news.ts";
 import type { PauseReason } from "./conditions.ts";
 import { briefingTime, type NightJobId, type NightSettings } from "./settings.ts";
 
@@ -80,6 +81,11 @@ export interface Briefing {
   closed: boolean;
   /** When the morning notice was scheduled (US-NIGHT-02); set once, so a resumed night never repeats it. */
   noticeAt?: number;
+  /**
+   * #100 (spec 6.8): each bot with news since the last briefing, newest first, read from the bots' records; empty when
+   * the user has bots and none had news. Absent without bots, and in a briefing saved before bots had a section.
+   */
+  bots?: BotNews[];
 }
 
 export interface Briefings {

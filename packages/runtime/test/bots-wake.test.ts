@@ -173,3 +173,17 @@ describe("whether the native job is needed", () => {
     expect(await w.hermit.botsWake.wanted()).toBe(false);
   });
 });
+
+describe("the idle check-ins (#100, spec 6.7)", () => {
+  test("every pass runs the idle rule, even one the guards hold back, and runs no bot for it", async () => {
+    const w = await setup([]);
+    await hourly(w);
+    w.now = NOW + 7 * 24 * HOUR;
+    const hot: DeviceState = { ...BATTERY, thermalStatus: 3 };
+    expect(await wake(w, hot)).toMatchObject({ ran: false });
+    expect(await w.sql.query("SELECT bot_id, kind, fields FROM bot_cards WHERE kind = 'check_in' AND status = 'open'")).toEqual([
+      { bot_id: "b1", kind: "check_in", fields: JSON.stringify({ state: "idle" }) },
+    ]);
+    expect(w.requests).toEqual([]);
+  });
+});

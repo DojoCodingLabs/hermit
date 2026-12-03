@@ -2,6 +2,7 @@ export * from "./settings.ts";
 export * from "./conditions.ts";
 export * from "./rules.ts";
 export * from "./briefing.ts";
+export * from "./bot-news.ts";
 export * from "./run.ts";
 export * from "./act.ts";
 export * from "./views.ts";

@@ -4,7 +4,7 @@ import { verifyChain } from "@hermit/cage";
 import { mailRenderContext, MailCache, type MailHeader } from "@hermit/mail";
 import {
   actOnSuggestion, briefingView, createBriefings, nightSettingsView, runNightShift, scheduleBriefingNotice,
-  type ActDeps, type Briefing,
+  type ActDeps, type BotNews, type Briefing,
 } from "../src/index.ts";
 import { at, COOL, header, HOT, INJECTED, settings, TZ, world, type World } from "./helpers.ts";
 
@@ -180,5 +180,64 @@ describe("HM-NIGHT-01 view", () => {
     const v = nightSettingsView(settings({ enabled: false, window: { start: "02:00", end: "02:00" } }), COOL);
     expect(v.problemKeys).toEqual(["HM-NIGHT-01.problem.empty_window"]);
     expect(v.nowKeys).toEqual([]);
+  });
+});
+
+describe("the bots' sections (#100, spec 6.8)", () => {
+  const viajes: BotNews = { botId: "b1", name: "Viajes", at: at(1), results: 2, pending: 1, money: false, login: false, failed: [], quote: "Bajó el vuelo a Cusco." };
+  const recetas: BotNews = { botId: "b2", name: "Recetas", at: at(2), results: 0, pending: 0, money: true, login: false, failed: [at(2)], checkIn: "idle" };
+
+  test("a bot with news gets a section after the night's own, built from the records; a bot with none gets none", async () => {
+    const w = await world({ mail: [header("g7")] });
+    const asked: string[] = [];
+    const b = (await runNightShift(settings({ jobs: ["mail"] }), { ...w.deps(), botNews: async (date) => (asked.push(date), [recetas, viajes]) }))!;
+    expect(asked).toEqual(["2026-11-14"]);
+    expect(b.bots).toEqual([recetas, viajes]);
+    const v = briefingView(b);
+    // The night's sections are as they were.
+    expect(v.sections.map((s) => s.job)).toEqual(["mail"]);
+    expect(v.bots).toEqual({
+      sections: [
+        {
+          botId: "b2", titleKey: "HM-NIGHT-02.section.bot", vars: { name: "Recetas" }, openKey: "HM-NIGHT-02.botOpen", checkIn: "idle",
+          lines: [
+            { key: "HM-BOT-02.moneyNote.pay", vars: { name: "Recetas" } },
+            { key: "HM-CHAT-01.report.failed", vars: { name: "Recetas" }, at: at(2) },
+            { key: "HM-CHAT-01.checkin.idle", vars: { name: "Recetas" } },
+          ],
+        },
+        {
+          botId: "b1", titleKey: "HM-NIGHT-02.section.bot", vars: { name: "Viajes" }, openKey: "HM-NIGHT-02.botOpen", quote: "Bajó el vuelo a Cusco.",
+          lines: [{ key: "HM-CHAT-01.report.results", vars: { count: "2" } }, { key: "HM-CHAT-01.report.pending.one", vars: {} }],
+        },
+      ],
+    });
+  });
+
+  test("bots with no news say so in one line; without bots the briefing has no bots' part", async () => {
+    const w = await world();
+    const quiet = (await runNightShift(settings({ jobs: ["agenda"] }), { ...w.deps(), botNews: async () => [] }))!;
+    expect(briefingView(quiet).bots).toEqual({ sections: [], emptyKey: "HM-NIGHT-02.sectionEmpty.bots" });
+    const none = (await runNightShift(settings({ jobs: ["agenda"] }), { ...w.deps(), botNews: async () => undefined }))!;
+    expect(none.bots).toBeUndefined();
+    expect(briefingView(none).bots).toBeUndefined();
+  });
+
+  test("the bots' part never fails the night: a read that throws leaves it out", async () => {
+    const w = await world();
+    const b = (await runNightShift(settings({ jobs: ["agenda"] }), { ...w.deps(), botNews: async () => { throw new Error("locked"); } }))!;
+    expect(b.jobs).toEqual([expect.objectContaining({ job: "agenda", status: "ran" })]);
+    expect(b.bots).toBeUndefined();
+  });
+
+  test("a briefing saved before this change still loads and shows as before", async () => {
+    const w = await world();
+    const old = { id: "old", date: "2026-11-13", createdAt: 1, updatedAt: 1, closed: true, jobs: [], sections: [], suggestions: [], refusals: [] };
+    await w.sql.exec("INSERT INTO briefings (id, date, created_at, updated_at, body) VALUES (?, ?, ?, ?, ?)", [old.id, old.date, 1, 1, JSON.stringify(old)]);
+    const loaded = (await createBriefings(w.sql).latest())!;
+    expect(loaded).toEqual(old);
+    expect(briefingView(loaded).bots).toBeUndefined();
+    // A stored entry this build can't read is dropped, never shown half.
+    expect(briefingView({ ...old, bots: [{ botId: "b1" } as BotNews] }).bots).toEqual({ sections: [], emptyKey: "HM-NIGHT-02.sectionEmpty.bots" });
   });
 });

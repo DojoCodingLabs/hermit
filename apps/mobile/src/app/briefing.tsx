@@ -9,7 +9,9 @@
 import { router } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
-import { briefingView, type Briefing, type BriefingItem, type NightJobId } from "@hermit/night";
+import { briefingView, isBotNews, type Briefing, type BriefingItem, type NightJobId } from "@hermit/night";
+import { NewsSection } from "../components/BotReport";
+import { newsSection } from "../report-view";
 import { Icon, type IconName } from "../components/Icon";
 import { Badge, Btn, Card, Empty, Failed, Group, Label, Loading, Note as NoteLine, Notice, Page, Row, Status, T } from "../components/kit";
 import { quoted } from "../format";
@@ -19,7 +21,8 @@ import { skillName } from "../skill-names";
 import { s } from "../theme";
 import { usePalette } from "../use-palette";
 
-type Load = { kind: "loading" } | { kind: "error" } | { kind: "ready"; briefing: Briefing | undefined };
+/** `waiting`: the bots whose idle check-in still waits for Keep or Pause now (#100). */
+type Load = { kind: "loading" } | { kind: "error" } | { kind: "ready"; briefing: Briefing | undefined; waiting: string[] };
 
 export default function BriefingScreen() {
   const p = usePalette();
@@ -32,7 +35,8 @@ export default function BriefingScreen() {
   const refresh = useCallback(async () => {
     if (status.kind !== "ready") return;
     try {
-      setLoad({ kind: "ready", briefing: await status.hermit.night.briefing() });
+      const [briefing, checkIns] = await Promise.all([status.hermit.night.briefing(), status.hermit.checkIns.list().catch(() => [])]);
+      setLoad({ kind: "ready", briefing, waiting: checkIns.filter((c) => c.state === "idle").map((c) => c.botId) });
     } catch {
       setLoad({ kind: "error" });
     }
@@ -100,7 +104,7 @@ export default function BriefingScreen() {
               <View accessibilityRole="alert"><NoteLine icon="circle-pause" tone="amber" text={t(v.stoppedKey)} textColor="text" /></View>
             </Card>
           ) : null}
-          {v.sections.some((x) => x.untrusted) ? <NoteLine icon="shield-alert" tone="amber" text={t(v.untrustedKey)} /> : null}
+          {v.sections.some((x) => x.untrusted) || v.bots?.sections.some((x) => x.quote) ? <NoteLine icon="shield-alert" tone="amber" text={t(v.untrustedKey)} /> : null}
         </View>
 
         {v.sections.map((x) => (
@@ -120,6 +124,33 @@ export default function BriefingScreen() {
             </Card>
           </View>
         ))}
+
+        {v.bots ? (
+          // #100: the bots' part, after the night's own sections: each bot's news in code's words, its own words quoted
+          // under the note above, its chat one tap away, and a check-in's Keep and Pause while it still waits.
+          <>
+            {v.bots.emptyKey ? (
+              <>
+                <Label>{t("HM-CHAT-01.report.title")}</Label>
+                <Card><T v="body" color="soft">{t(v.bots.emptyKey)}</T></Card>
+              </>
+            ) : null}
+            {(load.briefing?.bots ?? []).filter(isBotNews).map((n) => {
+              // A check-in answered since the night offers nothing more.
+              const { checkIn, ...rest } = n;
+              const shown = checkIn && (checkIn !== "idle" || load.waiting.includes(n.botId)) ? { ...rest, checkIn } : rest;
+              const section = newsSection(shown, t, Date.now(), locale, v.bots!.sections[0]?.openKey);
+              return (
+                <View key={`bot-${n.botId}`}>
+                  <Label>{t("HM-NIGHT-02.section.bot", { name: n.name })}</Label>
+                  <Card>
+                    <NewsSection section={section} name={n.name} {...(n.quote ? { quote: quoted(n.quote) } : {})} onOpen={(bot) => router.push({ pathname: "/chat", params: { bot } })} />
+                  </Card>
+                </View>
+              );
+            })}
+          </>
+        ) : null}
 
         {v.suggestions.length ? (
           <>

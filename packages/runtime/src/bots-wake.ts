@@ -32,6 +32,8 @@ export interface BotsWakeDeps {
   runAlone(botId: string, input: AloneTurnInput): Promise<AloneTurnResult>;
   now(): number;
   newId(): string;
+  /** #100 (spec 6.7): the idle rule and its check-ins, run by code on every pass, whatever the plan says; runs no bot. */
+  idle?(): Promise<void>;
 }
 
 export interface BotsWake {
@@ -82,6 +84,9 @@ export function createBotsWake(deps: BotsWakeDeps): BotsWake {
       const owner = `bots-${deps.newId()}`;
       if (!(await lock.acquire(owner, deps.now()))) return { ran: false, reason: "busy" };
       try {
+        // A check-in or a pause never waits on the battery: it is bookkeeping, not a bot's turn. It never fails the pass.
+        await deps.idle?.().catch(() => {});
+        if (opts.aborted?.()) return { ran: false, reason: "aborted" };
         const now = deps.now();
         const [device, last, batteryModelMsToday, handoffs, routines] = await Promise.all([
           opts.conditions(), lastStepAt(), deps.days.batteryModelMs(), deps.handoffs.ready(), active(),

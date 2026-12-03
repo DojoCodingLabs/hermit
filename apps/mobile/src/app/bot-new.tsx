@@ -32,8 +32,10 @@ export default function BotNew() {
   const router = useRouter();
   const { status } = useHermit();
   const hermit = status.kind === "ready" ? status.hermit : undefined;
-  const { offer } = useLocalSearchParams<{ offer?: string }>();
+  const { offer, routine } = useLocalSearchParams<{ offer?: string; routine?: string }>();
   const offerId = typeof offer === "string" && offer ? offer : undefined;
+  // #100: Hermit's offer of a bot brings the request's words, read as a routine draft the user sees before Create.
+  const offeredRoutine = typeof routine === "string" && routine.trim() ? routine.trim().replace(/\s+/g, " ") : undefined;
   const [stage, setStage] = useState<Stage>(offerId ? { kind: "loading" } : { kind: "templates" });
   const [globalMode, setGlobalMode] = useState<PermissionMode>("ask");
   const [typed, setTyped] = useState<string>();
@@ -44,6 +46,14 @@ export default function BotNew() {
   /** Routines typed before Create: words code read, saved with the bot. */
   const [drafts, setDrafts] = useState<Array<{ key: number; words: string; line: string }>>([]);
   const [draftN, setDraftN] = useState(0);
+
+  useEffect(() => {
+    if (!hermit || !offeredRoutine || offerId) return;
+    const read = hermit.bots.previewRoutine(offeredRoutine);
+    if (read.kind !== "ok") return;
+    setDrafts([{ key: -1, words: offeredRoutine, line: ruleLine(read, t, currentLocale()) }]);
+    setStage({ kind: "form", form: { name: "", role: "", look: BLANK_LOOK, grants: ["notes"], sites: "", connectors: [], mode: null } });
+  }, [hermit, offeredRoutine, offerId]);
 
   useEffect(() => {
     if (!hermit) return;

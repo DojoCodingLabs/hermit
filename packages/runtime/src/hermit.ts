@@ -39,6 +39,10 @@ import { keepCards, runAloneTurn, type AloneTurnInput, type AloneTurnLive, type 
 import { createGroups, type MemberOutcome } from "./groups.ts";
 import { createHandoffs, type Handoffs } from "./handoffs.ts";
 import { createBotsWake, type BotsWake } from "./bots-wake.ts";
+import {
+  buildReport, collectNews, idleCheck, keepRoutines, listCheckIns, offerDeclinedKey, offersBot, pauseRoutines, REPORT_WORDS,
+  type BotReportView, type CheckInView, type OfferKind, type ReportDeps,
+} from "./report.ts";
 import { cardView, reviewCard } from "./suggestion-cards.ts";
 import { postedResults, readResult } from "./result-cards.ts";
 import { withNotices } from "./bot-notices.ts";
@@ -216,7 +220,11 @@ export type TurnView = (
    * `routineProposal` (#98): the bot proposed a routine for itself. The chat draws its card from the offer; Create goes
    * through `bots.createRoutine` with its offer id, and a tainted one says so and is stored untrusted.
    */
-  | { kind: "reply"; text: string; page?: WebPageRef; offer?: "contacts"; connect?: { request: string; offerId: string }; webTask?: WebOffer; receipt?: PaymentReceipt; mail?: MailScreen; cut?: true; stopped?: true; nothingMore?: true; botProposal?: BotProposalView; routineProposal?: RoutineProposalView }
+  /**
+   * `report` (#100): Hermit's report on its bots, after today's answer to the words that ask for it, in Hermit's chat only;
+   * shown once, the chat keeps code's line. `botOffer` (#100): a request with a schedule code reads, offering a bot.
+   */
+  | { kind: "reply"; text: string; page?: WebPageRef; offer?: "contacts"; connect?: { request: string; offerId: string }; webTask?: WebOffer; receipt?: PaymentReceipt; mail?: MailScreen; cut?: true; stopped?: true; nothingMore?: true; botProposal?: BotProposalView; routineProposal?: RoutineProposalView; report?: BotReportView; botOffer?: { words: string } }
   /** `choices`: tappable answers; a tap sends its `text` as the user's own message (PDR-028). */
   | { kind: "question"; text: string; choices?: Choice[]; offer?: "contacts" }
   /** `afterAction` (stopped only): an action that changes something had finished before the stop. */
@@ -311,6 +319,17 @@ export interface Hermit extends HermitBotsApi {
    * guards and the day's battery budget: at most one handoff or one routine. `wanted`: whether the native job is needed.
    */
   botsWake: BotsWake;
+  /**
+   * #100 (spec 6.7): the idle check-ins, in the report and the briefing. `list` runs the idle rule first. Keep resets the
+   * bot's clock, Pause pauses its routines; each answers the check-in, false when none waits for that bot.
+   */
+  checkIns: {
+    list(): Promise<CheckInView[]>;
+    keep(botId: string): Promise<boolean>;
+    pause(botId: string): Promise<boolean>;
+  };
+  /** #100: "No, thanks" to a kind of offer: it never comes back. */
+  offers: { noThanks(kind: OfferKind): Promise<void> };
   /**
    * #101 (HM-SET-01, spec 6.7): usage by bot. Each bot's model time today and over the last 7 local days, chat apart
    * from background, as this phone measured it; battery only once a phone measured it (#81 point 9).
@@ -424,6 +443,10 @@ export type SettingKey = "onboarding.done" | "locale.override" | "calendar.id" |
   | "bots.messaging"
   /** #99: when the latest bots' wake step started (epoch ms), written by `botsWake.run`. */
   | "bots.wake.last"
+  /** #100: when the user last saw Hermit's report on the bots (epoch ms); news counts from there. */
+  | "report.seen_at"
+  /** #100: "1" once the user said No, thanks to offers of a bot; they never come back. */
+  | "offers.declined.bot"
   /** SL-37: the approval key's public part, pinned at enrollment (JSON). */
   | "approval.key"
   /** "1" once the user opted in to Dojo's relay on HM-CONN-05; absent means off (PDR-022, US-CONN-10). */
@@ -732,9 +755,12 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
       : {}),
   });
   // #99: bots' wakes, one small step each, under the night's run lock.
+  // #100: the bots' news from their records, the idle check-ins, and Hermit's report.
+  const reportDeps: ReportDeps = { sql, cards: cardsStore, store, a2a, routines, now: ports.now, newId: ports.newId };
   const botsWake = createBotsWake({
     sql, days: botDays, routines, handoffs, now: ports.now, newId: ports.newId,
     runAlone: (botId, input) => api.runAlone(botId, input),
+    idle: () => idleCheck(reportDeps),
   });
   /**
    * Every built-in runtime, for one turn: its readers wait in the queue at `engine`'s priority, and its notes are `notes`
@@ -1107,6 +1133,11 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
         await nightLock.acquire(owner, ports.now());
       },
       events,
+      // #100: each bot's news since the briefing before this one, read from the records. No bot runs.
+      botNews: async (date) => {
+        const [before] = await sql.query<{ created_at: number }>("SELECT created_at FROM briefings WHERE date < ? ORDER BY date DESC LIMIT 1", [date]);
+        return (await collectNews(reportDeps, Number(before?.created_at ?? 0)))?.news;
+      },
       ...(opts.manual ? { manual: true } : {}),
       ...(opts.aborted ? { aborted: opts.aborted } : {}),
     }, prior);
@@ -1476,6 +1507,14 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
     bots: botsApi.bots,
     modes: botsApi.modes,
     cards,
+    checkIns: {
+      list: () => listCheckIns(reportDeps),
+      keep: (botId) => keepRoutines(reportDeps, botId),
+      pause: (botId) => pauseRoutines(reportDeps, botId),
+    },
+    offers: {
+      noThanks: (kind) => table.set(offerDeclinedKey(kind), "1"),
+    },
     async init() {
       await migrate(sql);
       // The autofill service's index follows the profile, also after an erase or an update (best effort).
@@ -1676,7 +1715,27 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
         : kept ? { kind: "reply", text: kept, cut: true, stopped: true }
         : result.kind === "stopped" ? { kind: "outcome", outcome: "stopped", ...(result.afterAction ? { afterAction: true as const } : {}) }
         : { kind: "outcome", outcome: result.code };
-      const view: TurnView = session.taint.length ? { ...base, tainted: true } : base;
+      let view: TurnView = session.taint.length ? { ...base, tainted: true } : base;
+      // #100: in Hermit's chat only, after today's answer. The report is code's, its one summary the quarantined
+      // reader's; the chat keeps code's line in their place. An offer is a card the user confirms; it creates nothing.
+      if (turn.bot.primary && view.kind === "reply" && !view.stopped && !view.cut) {
+        const lang = ((want) => (want === "English" ? "en" : want ? "es-419" : ports.language()))(userLanguage(text));
+        const report = REPORT_WORDS.test(text)
+          ? await buildReport({
+              ...reportDeps,
+              get: table.get,
+              set: table.set,
+              summarize: async (untrusted, question) =>
+                quarantinedRead(engine, profile, { question, untrusted, source: "bots", language: lang, kind: "bots", ...(signal ? { signal } : {}) }),
+            }, text).catch(() => undefined)
+          : undefined;
+        if (report) {
+          await sessions.addTurn(sessionId, { role: "assistant", text: ports.copy ? ports.copy(lang, "HM-CHAT-01.report.line") : "", untrusted: false, outcome: "reply" });
+          view = { ...view, report };
+        } else if (!view.botProposal && (await offersBot(text, { get: table.get, now: ports.now, timeZone: ports.timeZone() }))) {
+          view = { ...view, botOffer: { words: text.trim() } };
+        }
+      }
       const done = ports.now();
       await events.record({
         name: "EVT-MODEL-01",

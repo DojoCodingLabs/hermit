@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { RosterRow } from "@hermit/runtime";
-import { headerParts, hermitChatHref, hermitChatSteps, modeChip, rowLine, rowSpoken, rowTime } from "./roster-view.ts";
+import { headerParts, hermitChatHref, hermitChatSteps, modeChip, rowLine, rowSpoken, rowTime, unreadBadge } from "./roster-view.ts";
 
 const row = (over: Partial<RosterRow>): RosterRow => ({
   bot: { id: "b1", name: "Precios", role: "", primary: false, pinOrder: null, hidden: false, notify: true, mode: null, grants: [], sources: { sites: [], connectors: [] }, createdAt: 1 },
   mode: "ask",
   lastAt: 1,
+  unread: 0,
   ...over,
 });
 
@@ -39,4 +40,31 @@ test("HM-BOT-01 (final review I1): a row with no turn shows no time, so Hermit's
   assert.equal(rowTime(row({ lastAt: 0 })), undefined);
   assert.equal(rowTime(row({ lastAt: 1 })), undefined);
   assert.equal(rowTime(row({ lastAt: 5000, preview: { who: "bot", text: "hola" } })), 5000);
+});
+
+test("HM-BOT-01 (#102): a status replaces the bot's words with code's, needs your OK first in tone", () => {
+  const words = { who: "bot" as const, text: "Encontré tres ofertas." };
+  assert.deepEqual(rowLine(row({ preview: words, status: "needs_ok" })), { key: "HM-BOT-01.status.needsOk", tone: "amber" });
+  assert.deepEqual(rowLine(row({ preview: words, status: "new_result" })), { key: "HM-BOT-01.status.newResult", tone: "accent" });
+  assert.deepEqual(rowLine(row({ preview: words, status: "working" })), { key: "HM-BOT-01.status.working", tone: "soft" });
+  // No status: the latest words, as before.
+  assert.deepEqual(rowLine(row({ preview: words })), { text: "Encontré tres ofertas." });
+  // A row with a status still has a time: its last turn's, else none.
+  assert.equal(rowTime(row({ lastAt: 0, status: "working" })), undefined);
+});
+
+test("HM-BOT-01 (#102): the unread badge shows a count only when there is one, capped at 99+", () => {
+  assert.equal(unreadBadge(0), undefined);
+  assert.equal(unreadBadge(2), "2");
+  assert.equal(unreadBadge(99), "99");
+  assert.equal(unreadBadge(140), "99+");
+});
+
+test("HM-BOT-01 (#102): TalkBack hears the status and the unread count after the time", () => {
+  const words = { primary: "coordinador", pinned: "Fijado" };
+  assert.equal(
+    rowSpoken({ name: "Viajes", primary: false, preview: "Nuevo resultado", time: "10:00", unread: "2 sin leer", pinned: true }, words),
+    "Viajes, Nuevo resultado, 10:00, 2 sin leer, Fijado",
+  );
+  assert.equal(rowSpoken({ name: "Recetas", primary: false, preview: "Necesita tu OK", time: "", pinned: false }, words), "Recetas, Necesita tu OK");
 });

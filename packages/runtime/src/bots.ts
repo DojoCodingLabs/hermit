@@ -6,7 +6,7 @@ import {
 import type { AuditSink } from "@hermit/agent";
 import {
   typedWordOk,
-  type BotChange, type BotPatch, type BotPorts, type BotProposalView, type BotRefusal, type HermitBots, type HermitModes, type RosterRow,
+  type BotChange, type BotPatch, type BotPorts, type BotProposalView, type BotRefusal, type HermitBots, type HermitModes, type RosterRow, type RosterStatus,
   type RoutineChange, type RoutineRefusal, type RoutineRunReason, type RoutineView,
 } from "./bot-api.ts";
 import type { AloneTurnInput, AloneTurnResult } from "./alone-turns.ts";
@@ -45,6 +45,8 @@ export interface BotsApiDeps {
   say?(key: string): string;
   /** Hermit's offers (Task 12). Without them no offer exists: `proposal` finds none and an `offerId` is gone. */
   proposals?: BotProposals;
+  /** #102: an alone turn of that bot is running (a handoff, a routine or a Test), for the roster's Working. */
+  working?(botId: string): boolean;
   /** Routines (#97): their rows, and the alone turn a Test runs. */
   routines: RoutinesStore;
   runAlone(botId: string, input: AloneTurnInput): Promise<AloneTurnResult>;
@@ -93,6 +95,13 @@ function rosterOrder(a: RosterRow, b: RosterRow): number {
   const pinB = b.bot.pinOrder ?? Infinity;
   if (pinA !== pinB) return pinA - pinB;
   return b.lastAt - a.lastAt;
+}
+
+/** #102: the row's one status, most pressing first (ROSTER_STATUSES' order). */
+export function rosterStatus(m: { waiting: number; results: number; working: boolean }): RosterStatus | undefined {
+  if (m.waiting > 0) return "needs_ok";
+  if (m.results > 0) return "new_result";
+  return m.working ? "working" : undefined;
 }
 
 function checkMode(mode: PermissionMode): void {
@@ -216,6 +225,7 @@ export function createBotsApi(deps: BotsApiDeps): { bots: HermitBots; modes: Her
     async roster(opts = {}) {
       const all = await store.list();
       const latest = new Map((await store.activity()).map((a) => [a.botId, a]));
+      const marks = new Map((await store.marks()).map((m) => [m.botId, m]));
       const global = await globalMode();
       const query = fold(opts.query?.trim() ?? "");
       const listed = query ? await matching(all, query) : all;
@@ -223,7 +233,12 @@ export function createBotsApi(deps: BotsApiDeps): { bots: HermitBots; modes: Her
       const rows = listed
         .map((bot): RosterRow => {
           const seen = latest.get(bot.id);
-          return { bot, mode: bot.mode ?? global, lastAt: seen?.lastAt ?? bot.createdAt, ...(seen?.preview ? { preview: seen.preview } : {}) };
+          const mark = marks.get(bot.id);
+          const status = rosterStatus({ waiting: mark?.waiting ?? 0, results: mark?.results ?? 0, working: deps.working?.(bot.id) ?? false });
+          return {
+            bot, mode: bot.mode ?? global, lastAt: seen?.lastAt ?? bot.createdAt, ...(seen?.preview ? { preview: seen.preview } : {}),
+            ...(status ? { status } : {}), unread: mark?.unread ?? 0,
+          };
         })
         .sort(rosterOrder);
       return { rows: rows.filter((r) => !r.bot.hidden), hidden: rows.filter((r) => r.bot.hidden) };
@@ -286,9 +301,16 @@ export function createBotsApi(deps: BotsApiDeps): { bots: HermitBots; modes: Her
         ...(patch.sources !== undefined ? { sources: patch.sources } : {}),
       };
       const changes = Object.keys(fields).length > 0;
+      // #102: notifications are the user's to switch on any bot, Hermit included; nothing else changes with them.
+      const notify = patch.notify !== undefined && patch.notify !== bot.notify ? patch.notify : undefined;
       // F-M16(b): Hermit isn't edited in wave 1. Its grants are every group in code and its role is ignored; its look is
       // the crab, never redrawn; its sources bound nothing, since it holds everything.
-      if (bot.primary) return changes ? refused("primary") : done(bot);
+      if (bot.primary && changes) return refused("primary");
+      if (notify !== undefined && !changes) {
+        const after = await store.update(id, { notify });
+        await log(id, "bot.updated");
+        return done(after);
+      }
       if (!changes) return done(bot);
       if (fields.grants && reserved(fields.grants)) return refused("reserved_group");
       if (fields.grants) {
@@ -298,11 +320,11 @@ export function createBotsApi(deps: BotsApiDeps): { bots: HermitBots; modes: Her
       }
       let after: Bot;
       try {
-        after = await store.update(id, fields);
+        after = await store.update(id, { ...fields, ...(notify !== undefined ? { notify } : {}) });
       } catch (err) {
         return storeRefusal(err);
       }
-      if (!sameJson([after.name, after.role, after.look, after.sources], [bot.name, bot.role, bot.look, bot.sources])) await log(id, "bot.updated");
+      if (!sameJson([after.name, after.role, after.look, after.sources, after.notify], [bot.name, bot.role, bot.look, bot.sources, bot.notify])) await log(id, "bot.updated");
       if (!sameJson(after.grants, bot.grants)) await log(id, "bot.granted");
       return done(after);
     },
@@ -357,6 +379,17 @@ export function createBotsApi(deps: BotsApiDeps): { bots: HermitBots; modes: Her
       await log(id, "bot.hidden");
       return done(after);
     },
+
+    // #102: reading isn't a change to the bot, so neither is logged.
+    async markRead(id) {
+      try {
+        return done(await store.markRead(id));
+      } catch (err) {
+        return storeRefusal(err);
+      }
+    },
+
+    seen: (id, sessionId) => store.seen(id, sessionId),
 
     async reset(id) {
       if (!(await store.get(id))) return { kind: "refused", reason: "not_found" };

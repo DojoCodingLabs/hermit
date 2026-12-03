@@ -67,6 +67,21 @@ export const shots = [
     await page.mouse.up();
     await page.waitForTimeout(600);
   } }),
+  // #102: each status and the unread badge; a hidden bot keeps working under Hidden; Mark as read on press and hold.
+  core({ id: "HM-BOT-01", name: "HM-BOT-01 Roster with each status and unread counts", route: "index", variant: "states", file: "bot-roster-states" }),
+  core({ id: "HM-BOT-01", name: "HM-BOT-01 A hidden bot still working, under Hidden", route: "index", variant: "states", file: "bot-roster-states-hidden", act: tap(/^(Ocultos|Hidden)$/) }),
+  core({ id: "HM-BOT-01", name: "HM-BOT-01 Press and hold: Mark as read", route: "index", variant: "states", file: "bot-roster-markread", act: async (page) => {
+    const box = await page.getByLabel(/^Precios/).first().boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(700);
+    await page.mouse.up();
+    await page.waitForTimeout(600);
+  } }),
+  core({ id: "HM-BOT-04", name: "HM-BOT-04 The Notifications row", route: "bot-settings", params: { bot: "b1" }, file: "bot-settings-notify", act: async (page) => {
+    await page.getByText(/^(Notificaciones|Notifications)$/).first().scrollIntoViewIfNeeded({ timeout: 5000 });
+    await page.waitForTimeout(400);
+  } }),
   other({ id: "HM-BOT-02", name: "HM-BOT-02 Hermit's first run in Auto (the chip stays in the bar)", route: "chat", variant: "hermit-auto", params: { bot: "hermit" }, file: "bot-chat-hermit-auto-empty" }),
   core({ id: "HM-BOT-02", name: "HM-BOT-02 Bot chat (Precios)", route: "chat", params: { bot: "b1" }, file: "bot-chat-precios" }),
   // #94: result cards (code's facts only) in the chat that asked, and a bot's own result, quoted and marked, in its chat.

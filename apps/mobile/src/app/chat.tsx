@@ -92,6 +92,13 @@ function Chat({ botId }: { botId: string }) {
       alive = false;
     };
   }, [hermit, sessions, botId, sessionId]));
+  // #102: the chat on screen is read, as it opens and again as the user leaves it (what came while it was open was seen),
+  // so the roster's unread count starts after it.
+  useFocusEffect(useCallback(() => {
+    if (!hermit || !sessionId) return;
+    void hermit.bots.seen(botId, sessionId).catch(() => {});
+    return () => void hermit.bots.seen(botId, sessionId).catch(() => {});
+  }, [hermit, botId, sessionId]));
   // US-CHAT-07: show the kept conversation (after a restart) or the empty one (after clearing).
   useEffect(() => {
     if (!hermit || !sessionId) return;

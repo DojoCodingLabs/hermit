@@ -73,7 +73,10 @@ export function createSessions(sql: SqlPort, now: () => number = Date.now): Sess
   const live = new Map<string, SessionState>();
   const api: Sessions = {
     async start({ id, attended, botId = HERMIT_BOT_ID }) {
-      await sql.exec("INSERT INTO sessions (id, attended, tainted, started_at, bot_id) VALUES (?, ?, 0, ?, ?)", [id, attended ? 1 : 0, now(), botId]);
+      // #102: a new chat counts as read until just before it starts, so its first words are unread until it is seen. A
+      // chat from before migration 22 has no mark and counts nothing unread.
+      const at = now();
+      await sql.exec("INSERT INTO sessions (id, attended, tainted, started_at, bot_id, read_at) VALUES (?, ?, 0, ?, ?, ?)", [id, attended ? 1 : 0, at, botId, at - 1]);
       const s: SessionState = { id, taint: [], unattended: !attended, botId };
       live.set(id, s);
       return s;

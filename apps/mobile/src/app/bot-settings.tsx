@@ -16,7 +16,7 @@ import { ConfirmSheet, ConnectorsList, GroupsList, LookPicker, Refusal, modeLine
 import { ModeSheet } from "../components/ModeSheet";
 import { RoutineComposer, RoutineRow, RunsSheet } from "../components/RoutineParts";
 import { routineRefusalKey } from "../routine-view";
-import { Btn, Chip, Failed, Footer, Group, Input, Label, Loading, Note, Notice, Page, Row, T } from "../components/kit";
+import { Btn, Chip, Failed, Footer, Group, Input, Label, Loading, Note, Notice, Page, Row, T, Toggle } from "../components/kit";
 import { useHermit } from "../hermit-context";
 import { quoted, when } from "../format";
 import { currentLocale, t } from "../i18n";
@@ -396,7 +396,14 @@ export default function BotSettings() {
         </View>
 
         <Group style={{ marginTop: s.sm }}>
-          {/* Wave 2 adds `notify` to BotPatch and the Notifications row comes back (nothing runs in the background in wave 1). */}
+          {/* #102: a local notification, in code's words only, when the bot has a result or needs the user's OK. */}
+          <Row
+            icon="bell"
+            title={t("HM-BOT-04.notify")}
+            sub={t("HM-BOT-04.notifySub")}
+            top
+            trailing={<Toggle on={bot.notify} label={t("HM-BOT-04.notify")} disabled={busy} onChange={(next) => void run(() => hermit!.bots.update(bot.id, { notify: next }))} />}
+          />
           {hermitBot ? null : (
             <Row
               icon="pin"

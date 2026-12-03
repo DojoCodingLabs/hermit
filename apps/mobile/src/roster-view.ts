@@ -1,8 +1,20 @@
 import type { PermissionMode } from "@hermit/core";
-import type { RosterRow } from "@hermit/runtime";
+import type { RosterRow, RosterStatus } from "@hermit/runtime";
 
-/** HM-BOT-01: the row's second line. The user's own words say "Tú: ..."; the bot's reply shows as it is. */
-export function rowLine(row: RosterRow): { key: string; vars?: Record<string, string> } | { text: string } {
+/** #102: each status in code's words, and the tone its line takes. */
+const STATUS_LINES: Readonly<Record<RosterStatus, { key: string; tone: "amber" | "accent" | "soft" }>> = {
+  needs_ok: { key: "HM-BOT-01.status.needsOk", tone: "amber" },
+  new_result: { key: "HM-BOT-01.status.newResult", tone: "accent" },
+  working: { key: "HM-BOT-01.status.working", tone: "soft" },
+};
+
+/**
+ * HM-BOT-01: the row's second line. A status (#102) is code's words in place of the bot's (#82 point 2: a background
+ * result shows "Nuevo resultado", never its text). Otherwise the user's own words say "Tú: ..."; the bot's reply shows as
+ * it is.
+ */
+export function rowLine(row: RosterRow): { key: string; vars?: Record<string, string>; tone?: "amber" | "accent" | "soft" } | { text: string } {
+  if (row.status) return { ...STATUS_LINES[row.status] };
   const p = row.preview;
   if (!p) return { key: "HM-BOT-01.empty" };
   return p.who === "user" ? { key: "HM-BOT-01.you", vars: { text: p.text } } : { text: p.text };
@@ -20,9 +32,18 @@ export function modeChip(mode: PermissionMode): { key: "HM-BOT-04.chip.auto"; to
   return undefined;
 }
 
-/** What TalkBack hears for a roster row: the name (then "coordinador" for Hermit), the line, the time, pinned, the mode. */
-export function rowSpoken(p: { name: string; primary: boolean; preview: string; time: string; pinned: boolean; chip?: string }, words: { primary: string; pinned: string }): string {
-  return [p.name, p.primary ? words.primary : "", p.preview, p.time, p.pinned ? words.pinned : "", p.chip ?? ""].filter(Boolean).join(", ");
+/** #102: the unread badge's text, none at zero. */
+export function unreadBadge(n: number): string | undefined {
+  if (n <= 0) return undefined;
+  return n > 99 ? "99+" : String(n);
+}
+
+/**
+ * What TalkBack hears for a roster row: the name (then "coordinador" for Hermit), the line (a status in code's words),
+ * the time, the unread count, pinned, the mode.
+ */
+export function rowSpoken(p: { name: string; primary: boolean; preview: string; time: string; unread?: string; pinned: boolean; chip?: string }, words: { primary: string; pinned: string }): string {
+  return [p.name, p.primary ? words.primary : "", p.preview, p.time, p.unread ?? "", p.pinned ? words.pinned : "", p.chip ?? ""].filter(Boolean).join(", ");
 }
 
 /** HM-BOT-02's bar: the bot's face and name hide on Hermit's first run (the page stages the crab); the mode chip never hides. */

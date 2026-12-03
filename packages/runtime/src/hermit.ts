@@ -38,6 +38,7 @@ import { createHandoffs, type Handoffs } from "./handoffs.ts";
 import { createBotsWake, type BotsWake } from "./bots-wake.ts";
 import { cardView, reviewCard } from "./suggestion-cards.ts";
 import { postedResults, readResult } from "./result-cards.ts";
+import { withNotices } from "./bot-notices.ts";
 import { createHandoffFolds } from "./handoff-folds.ts";
 
 /**
@@ -516,6 +517,8 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
     store, sessions, memory, settings: table, audit,
     clear: (botId) => api.clearConversation(botId),
     busy: (botId) => running.has(botId),
+    // #102: the roster's Working, while an alone turn of the bot runs.
+    working: (botId) => (alone.get(botId) ?? 0) > 0,
     setClearing: (botId, active) => {
       if (active) clearing.add(botId);
       else clearing.delete(botId);
@@ -666,7 +669,15 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
   const messagingOn = async () => (await settings.get("bots.messaging")) !== "0";
   const a2a = createA2aStore(sql, ports.now, ports.newId);
   // #92, #94: the cards in bots' chats. A handoff's result is kept here when its task ends.
-  const cardsStore = createBotCardsStore(sql, ports.now);
+  // #102: a bot with notifications on posts a local one, in code's words, as a card that waits or a result arrives.
+  const cardsStore = ports.copy
+    ? withNotices(createBotCardsStore(sql, ports.now), {
+        bot: (id) => store.get(id),
+        notifier: ports.notifier,
+        say: (key, vars) => ports.copy!(ports.language(), key, vars),
+        now: ports.now,
+      })
+    : createBotCardsStore(sql, ports.now);
   // #93: each chain of handoffs, folded into one line in its bots' chats.
   const folds = createHandoffFolds({ a2a, cards: cardsStore, sessions, newId: ports.newId });
   const handoffs = createHandoffs({
@@ -985,6 +996,21 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
   }
   const clearingReply = (): string =>
     ports.copy ? ports.copy(ports.language(), "HM-BOT-02.clearing") : "This conversation is being cleared. Write again in a moment.";
+  /** #102: how many alone turns of each bot run now (handoffs, routines, Tests), for the roster's Working. */
+  const alone = new Map<string, number>();
+  const markAlone = (botId: string, sessionId: string): (() => void) => {
+    alone.set(botId, (alone.get(botId) ?? 0) + 1);
+    const unmark = markRunning(botId, sessionId);
+    let ended = false;
+    return () => {
+      if (ended) return;
+      ended = true;
+      const left = (alone.get(botId) ?? 1) - 1;
+      if (left > 0) alone.set(botId, left);
+      else alone.delete(botId);
+      unmark();
+    };
+  };
   const markRunning = (botId: string, sessionId: string): (() => void) => {
     running.set(botId, [...(running.get(botId) ?? []), sessionId]);
     let ended = false;
@@ -1703,7 +1729,7 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
           queue,
           audit,
           clearing,
-          markRunning,
+          markRunning: markAlone,
           turnFor,
           engineAt,
           modelFor: (turn, engine, extra) => portFor(turn, engine, extra),

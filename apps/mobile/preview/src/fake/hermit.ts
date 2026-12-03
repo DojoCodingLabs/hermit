@@ -445,7 +445,15 @@ const proposals: Record<string, BotProposalView> = {
 // "global-dontask": Hermit's global mode is Don't ask, so a bot's own Don't ask still takes the red sheet (Task 18).
 const globalMode: PermissionMode = v === "global-dontask" ? "dont_ask" : "ask";
 const botMode = (b: Bot): PermissionMode => b.mode ?? globalMode;
-const rowOf = (b: Bot): RosterRow => ({ bot: b, mode: botMode(b), lastAt: lastAt[b.id] ?? b.createdAt, preview: previews[b.id] });
+// "states" (#102): each status on the roster, with unread counts; Viajes, hidden, keeps working under Hidden.
+const marks: Record<string, Pick<RosterRow, "status" | "unread">> = v === "states" ? {
+  [HERMIT_BOT_ID]: { unread: 1 },
+  b1: { status: "new_result", unread: 2 },
+  b2: { status: "needs_ok", unread: 1 },
+  b3: { status: "working", unread: 0 },
+  b4: { status: "working", unread: 3 },
+} : {};
+const rowOf = (b: Bot): RosterRow => ({ bot: b, mode: botMode(b), lastAt: lastAt[b.id] ?? b.createdAt, preview: previews[b.id], unread: 0, ...marks[b.id] });
 const byId = (id: string) => allBots.find((b) => b.id === id);
 const changed = (b: Bot | undefined): BotChange => (b ? { kind: "done", bot: b } : { kind: "refused", reason: "not_found" });
 const queryOf = (opts?: { query?: string }) => (v === "search" && opts?.query === undefined ? "pre" : opts?.query)?.trim().toLowerCase();
@@ -569,6 +577,15 @@ const botsApi = {
     if (b) b.hidden = hidden;
     return Promise.resolve(changed(b));
   },
+  markRead: (id: string) => {
+    const m = marks[id];
+    if (m) {
+      m.unread = 0;
+      if (m.status === "new_result") delete m.status;
+    }
+    return Promise.resolve(changed(byId(id)));
+  },
+  seen: ok(true),
   // "busy": the bot's turn is still running, so its reset is refused and the page names it (Task 18).
   reset: async (id: string) =>
     v === "busy" ? { kind: "refused" as const, reason: "busy" as const }

@@ -34,6 +34,18 @@ export interface BotActivity {
   preview?: { who: "user" | "bot"; text: string };
 }
 
+/**
+ * #102 (spec 6.9, #79 point 5): what a bot's row marks. `unread`: its words in its chats, and the results in them, since
+ * each chat was last read (`sessions.read_at`). `waiting`: its open cards that wait for the user (a suggestion, a money
+ * or login note). `results`: the unread ones among its open result cards.
+ */
+export interface BotMarks {
+  botId: string;
+  unread: number;
+  waiting: number;
+  results: number;
+}
+
 export interface BotsStore {
   list(): Promise<Bot[]>;
   get(id: string): Promise<Bot | undefined>;
@@ -44,6 +56,12 @@ export interface BotsStore {
   remove(id: string): Promise<void>;
   activity(): Promise<BotActivity[]>;
   nextLook(): Promise<BotLook>;
+  /** #102: each bot's marks that has any; a bot left out has none. */
+  marks(): Promise<BotMarks[]>;
+  /** #102: Mark as read: every chat of the bot, read now, without opening it. */
+  markRead(id: string): Promise<Bot>;
+  /** #102: the user is looking at that chat of the bot: it is read now, and the bot was opened now. False when it isn't the bot's. */
+  seen(id: string, sessionId: string): Promise<boolean>;
 }
 
 interface BotRow {
@@ -242,5 +260,50 @@ export function createBotsStore(sql: SqlPort, now: () => number = Date.now): Bot
     },
 
     nextLook: () => nextLook(sql),
+
+    async marks() {
+      // The same words the roster's line shows (a reply, a question, a cut or stopped answer), in chats the user sees.
+      const turns = await sql.query<{ bot_id: string; n: number }>(
+        `SELECT s.bot_id AS bot_id, COUNT(*) AS n FROM chat_turns t JOIN sessions s ON s.id = t.session_id
+         WHERE s.attended = 1 AND s.read_at IS NOT NULL AND t.at > s.read_at
+           AND t.role = 'assistant' AND t.outcome IN ('reply', 'question', 'cut', 'stopped')
+         GROUP BY s.bot_id`,
+      );
+      const cards = await sql.query<{ bot_id: string; waiting: number; results: number }>(
+        `SELECT c.bot_id AS bot_id,
+                SUM(CASE WHEN c.kind IN ('suggestion', 'money_note', 'login_note') THEN 1 ELSE 0 END) AS waiting,
+                SUM(CASE WHEN c.kind = 'result' AND c.created_at > COALESCE(s.read_at, 0) THEN 1 ELSE 0 END) AS results
+         FROM bot_cards c LEFT JOIN sessions s ON s.id = c.session_id
+         WHERE c.status = 'open'
+         GROUP BY c.bot_id`,
+      );
+      const out = new Map<string, BotMarks>();
+      const of = (botId: string) => out.get(botId) ?? out.set(botId, { botId, unread: 0, waiting: 0, results: 0 }).get(botId)!;
+      for (const r of turns) of(r.bot_id).unread += Number(r.n);
+      for (const r of cards) {
+        const m = of(r.bot_id);
+        m.waiting += Number(r.waiting ?? 0);
+        m.results += Number(r.results ?? 0);
+        m.unread += Number(r.results ?? 0);
+      }
+      return [...out.values()].filter((m) => m.unread > 0 || m.waiting > 0 || m.results > 0);
+    },
+
+    async markRead(id) {
+      const bot = await require(sql, id);
+      await sql.exec("UPDATE sessions SET read_at = ? WHERE bot_id = ? AND attended = 1", [now(), id]);
+      return bot;
+    },
+
+    async seen(id, sessionId) {
+      return sql.transaction(async (tx) => {
+        const [row] = await tx.query<{ n: number }>("SELECT COUNT(*) AS n FROM sessions WHERE id = ? AND bot_id = ? AND attended = 1", [sessionId, id]);
+        if (Number(row?.n ?? 0) === 0) return false;
+        const at = now();
+        await tx.exec("UPDATE sessions SET read_at = ? WHERE id = ?", [at, sessionId]);
+        await tx.exec("UPDATE bots SET opened_at = ? WHERE id = ?", [at, id]);
+        return true;
+      });
+    },
   };
 }

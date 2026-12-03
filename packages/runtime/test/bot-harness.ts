@@ -180,6 +180,8 @@ function world(sql: SqlPort, script: Step[], opts: WorldOptions = {}) {
   const rq = recordingQueue(scripted);
 
   const sent: string[] = [];
+  // #102: every local notification scheduled, as the phone would get it.
+  const notices: Array<{ id: string; at: number; title: string }> = [];
   const sheets: ApprovalRequest[] = [];
   const fetched: string[] = [];
   const opened: IntentSpec[] = [];
@@ -226,7 +228,7 @@ function world(sql: SqlPort, script: Step[], opts: WorldOptions = {}) {
     {
       sql,
       signer: SIGNER,
-      notifier: { schedule: async () => "n", cancel: async () => {} },
+      notifier: { schedule: async (x) => (notices.push(x), "n"), cancel: async () => {} },
       calendar: { list: async () => (calendarReads++, []), add: async () => {}, calendars: async () => [] },
       replySender: { send: async (_h, text) => (sent.push(text), "sent") },
       engine: rq.engine,
@@ -264,7 +266,7 @@ function world(sql: SqlPort, script: Step[], opts: WorldOptions = {}) {
     set now(at: number) {
       clock = at;
     },
-    requests, sent, sheets, fetched, opened, mailSent, inbox, known,
+    requests, sent, notices, sheets, fetched, opened, mailSent, inbox, known,
     queued: rq.queued,
     held: rq.held,
     unqueuedCalls: rq.unqueuedCalls,

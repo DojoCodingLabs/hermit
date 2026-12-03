@@ -6,7 +6,7 @@
 import { describe, expect, test, vi } from "vitest";
 import { nodeSql } from "@hermit/sql-node";
 import {
-  conversationId, createBotsStore, createMemory, createRoutinesStore, createSessions, MAX_BOTS, migrate,
+  conversationId, createBotCardsStore, createBotsStore, createMemory, createRoutinesStore, createSessions, MAX_BOTS, migrate,
   type Bot, type BotSources, type SkillGroup,
 } from "@hermit/core";
 import { createAuditLog, ed25519Signer } from "@hermit/cage";
@@ -426,16 +426,17 @@ describe("the rest of the bots API", () => {
     const w = await setup([]);
     const app: HermitBotsApi = w.hermit;
     expect(Object.keys(app.bots).sort()).toEqual([
-      "addRoutine", "chats", "create", "deleteNote", "duplicate", "get", "hide", "notes", "pin", "previewRoutine", "proposal", "remove", "removeRoutine", "reset", "roster", "routineRuns", "routines", "setRoutineActive", "shareNote", "testRoutine", "update", "updateRoutine",
+      "addRoutine", "chats", "create", "deleteNote", "duplicate", "get", "hide", "markRead", "notes", "pin", "previewRoutine", "proposal", "remove", "removeRoutine", "reset", "roster", "routineRuns", "routines", "seen", "setRoutineActive", "shareNote", "testRoutine", "update", "updateRoutine",
     ]);
     expect(Object.keys(app.modes).sort()).toEqual(["global", "of", "setBot", "setGlobal"]);
   });
 
-  test("no notifications in wave 1 (ruling 3): no call for them, and a patch can't switch them", async () => {
+  test("notifications (#102): notify joins the patch, for Hermit too, and the change is logged by id and code", async () => {
     const w = await setup([]); const h = w.hermit;
-    expect(h.bots).not.toHaveProperty("notify");
-    expect(made(await h.bots.update("b1", { notify: false } as BotPatch)).notify).toBe(true);
-    expect((await w.auditEntries()).filter((e) => e.event === "bot")).toEqual([]);
+    expect(made(await h.bots.update("b1", { notify: false })).notify).toBe(false);
+    expect(made(await h.bots.update("hermit", { notify: false })).notify).toBe(false);
+    expect(made(await h.bots.update("b1", { notify: false })).notify).toBe(false);
+    expect((await w.auditEntries()).filter((e) => e.event === "bot").map((e) => [e.bot, e.reason])).toEqual([["b1", "bot.updated"], ["hermit", "bot.updated"]]);
   });
 });
 
@@ -664,5 +665,145 @@ describe("refuse turns, startSession and resumeSession while a bot is being clea
     expect(fresh).toBeTruthy();
     const orphans = await h.sql.query("SELECT id FROM chat_turns WHERE session_id NOT IN (SELECT id FROM sessions)");
     expect(orphans).toEqual([]);
+  });
+});
+
+/**
+ * #102 (spec 6.9, HM-BOT-01): each row's status from code (needs your OK while cards wait, then a new result, then
+ * working while an alone turn runs) and its unread count since that chat was last seen (`sessions.read_at`, #79 point 5).
+ * A bot with notify on posts a local notification in code's words only. Synthetic names only.
+ */
+describe("the roster's status, unread count and notifications (#102)", () => {
+  const MSG = (bot: string, request: string) => JSON.stringify({ choice: "message_bot", args: { bot, request } });
+  const RESULT = JSON.stringify({ choice: "reply_to_bot", args: { result: "Hay tren cada hora desde Santa Apolonia." } });
+  const REPLY = JSON.stringify({ choice: "reply_message", args: { conversationId: conversationId("whatsapp", "ana"), text: "Sí voy" } });
+  const rowOf = async (w: Awaited<ReturnType<typeof setup>>, id: string) => {
+    const r = await w.hermit.bots.roster();
+    return [...r.rows, ...r.hidden].find((x) => x.bot.id === id)!;
+  };
+  /** Hermit asks Viajes for trains and Viajes answers: a result card in Hermit's chat. */
+  const handedOff = async (w: Awaited<ReturnType<typeof setup>>) => {
+    const session = await w.hermit.resumeSession();
+    await w.hermit.send(session, "pídele a Viajes que busque trenes de Lisboa a Oporto");
+    await w.hermit.handoffs.idle();
+    return session;
+  };
+  const replyBot = async (w: Awaited<ReturnType<typeof setup>>, notify = true) => {
+    const bot = made(await w.hermit.bots.create({ name: "Respuestas", role: "Respondes mensajes.", grants: ["messages_read", "messages_reply"], sources: none, mode: null }));
+    if (!notify) made(await w.hermit.bots.update(bot.id, { notify: false }));
+    return bot;
+  };
+  const routine = { kind: "routine" as const, routineId: "rt-1", instruction: "Dile a Ana que sí voy", trusted: true };
+
+  test("a bot with nothing going on has no status and nothing unread", async () => {
+    const w = await setup([]);
+    expect(await rowOf(w, "b1")).toMatchObject({ unread: 0 });
+    expect((await rowOf(w, "b1")).status).toBeUndefined();
+  });
+
+  test("working while an alone turn of it runs, never for the user's own turn", async () => {
+    const w = await setup(['{"choice":"respond"}', "Listo."], { hold: true });
+    const own = w.hermit.send(await w.hermit.resumeSession("b2"), "hola");
+    await new Promise((r) => setTimeout(r, 5));
+    expect((await rowOf(w, "b2")).status).toBeUndefined();
+    w.release();
+    await own;
+    w.hold();
+    w.say('{"choice":"respond"}', "Revisé los precios.");
+    const alone = w.hermit.runAlone("b1", { kind: "routine", routineId: "rt-1", instruction: "Revisa los precios", trusted: true });
+    await new Promise((r) => setTimeout(r, 5));
+    expect((await rowOf(w, "b1")).status).toBe("working");
+    w.release();
+    await alone;
+    expect((await rowOf(w, "b1")).status).toBeUndefined();
+  });
+
+  test("needs your OK while a card waits, then a new result, then working: in that order", async () => {
+    const w = await setup([], { hold: true });
+    const cards = createBotCardsStore(w.sql, () => w.now);
+    const chat = await w.hermit.resumeSession("b1");
+    w.now = NOW + 1000;
+    const result = await cards.add({ id: "c-r", botId: "b1", sessionId: chat, kind: "result", fields: { fromBotId: "b2", status: "done", count: 1, at: w.now }, kinds: [] });
+    const ok = await cards.add({ id: "c-s", botId: "b1", sessionId: "alone-1", kind: "suggestion", fields: { skill: "reply_message" }, kinds: [] });
+    w.say('{"choice":"respond"}', "Listo.");
+    const alone = w.hermit.runAlone("b1", { kind: "routine", routineId: "rt-1", instruction: "Revisa los precios", trusted: true });
+    await new Promise((r) => setTimeout(r, 5));
+    expect((await rowOf(w, "b1")).status).toBe("needs_ok");
+    await cards.close(ok.id, "dismissed");
+    expect((await rowOf(w, "b1")).status).toBe("new_result");
+    expect(made(await w.hermit.bots.markRead("b1")).id).toBe("b1");
+    expect((await rowOf(w, "b1")).status).toBe("working");
+    w.release();
+    await alone;
+    expect((await rowOf(w, "b1")).status).toBeUndefined();
+    // A money or login note waits for the user too.
+    await cards.add({ id: "c-m", botId: "b1", sessionId: "alone-2", kind: "money_note", fields: {}, kinds: [] });
+    expect((await rowOf(w, "b1")).status).toBe("needs_ok");
+    expect(result.status).toBe("open");
+  });
+
+  test("unread counts the bot's words and results since that chat was seen; seeing it or Mark as read clears them", async () => {
+    const w = await setup([MSG("Viajes", "Busca trenes de Lisboa a Oporto"), RESULT]);
+    const session = await handedOff(w);
+    // Hermit's answer and the result card arrived while nobody looked at the chat.
+    const before = await rowOf(w, "hermit");
+    expect(before.status).toBe("new_result");
+    expect(before.unread).toBe(2);
+    // Seeing the chat reads it and marks the bot opened (the idle check, #79 point 5).
+    w.now = NOW + 2000;
+    await w.hermit.bots.seen("hermit", session);
+    expect(await rowOf(w, "hermit")).toMatchObject({ unread: 0 });
+    expect((await rowOf(w, "hermit")).status).toBeUndefined();
+    expect(await w.sql.query("SELECT opened_at FROM bots WHERE id = 'hermit'")).toEqual([{ opened_at: NOW + 2000 }]);
+    // The result card stays open in the chat; only its mark is read.
+    expect((await w.hermit.cards.list("hermit")).filter((c) => c.kind === "result")).toHaveLength(1);
+    // Mark as read, from the roster, reads every chat of the bot without opening it.
+    w.now = NOW + 3000;
+    w.say('{"choice":"respond"}', "Otra respuesta.");
+    await w.hermit.send(session, "¿y mañana?");
+    expect((await rowOf(w, "hermit")).unread).toBe(1);
+    made(await w.hermit.bots.markRead("hermit"));
+    expect((await rowOf(w, "hermit")).unread).toBe(0);
+    expect(await w.sql.query("SELECT opened_at FROM bots WHERE id = 'hermit'")).toEqual([{ opened_at: NOW + 2000 }]);
+    expect(await w.hermit.bots.markRead("nope")).toEqual({ kind: "refused", reason: "not_found" });
+    // A chat of another bot is never marked through this one.
+    await w.hermit.bots.seen("b1", session);
+    expect(await w.sql.query("SELECT opened_at FROM bots WHERE id = 'b1'")).toEqual([{ opened_at: null }]);
+  });
+
+  test("a hidden bot still works and shows its status under Hidden", async () => {
+    const w = await setup([], { hold: true });
+    await w.hermit.bots.hide("b1", true);
+    w.say('{"choice":"respond"}', "Revisé los precios.");
+    const alone = w.hermit.runAlone("b1", { kind: "routine", routineId: "rt-1", instruction: "Revisa los precios", trusted: true });
+    await new Promise((r) => setTimeout(r, 5));
+    const r = await w.hermit.bots.roster();
+    expect(r.rows.map((x) => x.bot.id)).not.toContain("b1");
+    expect(r.hidden.find((x) => x.bot.id === "b1")).toMatchObject({ status: "working" });
+    w.release();
+    expect((await alone).kind).toBe("final");
+  });
+
+  test("a notification says only code's words: the bot's name and what happened, never its words or a page's", async () => {
+    const w = await setup([REPLY]);
+    const bot = await replyBot(w);
+    await w.hermit.runAlone(bot.id, routine);
+    expect(w.notices).toEqual([{ id: `bot-${bot.id}-needs-ok`, at: NOW, title: copy("es-419", "HM-BOT-04.notice.needsOk", { name: "Respuestas" }) }]);
+    expect(JSON.stringify(w.notices)).not.toMatch(/Sí voy|Ana/);
+    expect((await rowOf(w, bot.id)).status).toBe("needs_ok");
+
+    // A result in Hermit's chat: "has a new result", with none of the answer's words.
+    const r = await setup([MSG("Viajes", "Busca trenes de Lisboa a Oporto"), RESULT]);
+    await handedOff(r);
+    expect(r.notices.filter((n) => n.id.startsWith("bot-"))).toEqual([{ id: "bot-hermit-result", at: NOW, title: copy("es-419", "HM-BOT-04.notice.result", { name: "Hermit" }) }]);
+    expect(JSON.stringify(r.notices)).not.toMatch(/Santa Apolonia|Lisboa|Oporto/);
+  });
+
+  test("a bot with notify off posts no notification, and its row still shows the status", async () => {
+    const w = await setup([REPLY]);
+    const bot = await replyBot(w, false);
+    await w.hermit.runAlone(bot.id, routine);
+    expect(w.notices.filter((n) => n.id.startsWith("bot-"))).toEqual([]);
+    expect((await rowOf(w, bot.id)).status).toBe("needs_ok");
   });
 });

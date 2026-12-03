@@ -1,6 +1,7 @@
 // HM-BOT-01: the roster, the app's home. Hermit first (the crab, always), then up to two pinned bots, then the rest by
-// latest activity; a search over names and roles; hidden bots stay under "Ocultos" and keep working. A tap opens that
-// bot's chat (HM-BOT-02); press and hold pins or hides. The app's own menu lives here now. The first-run and erase
+// latest activity; a search over names and roles; hidden bots stay under "Ocultos" and keep working. Each row's line is
+// its status in code's words when it has one (needs your OK, new result, working; #102), with the unread count. A tap
+// opens that bot's chat (HM-BOT-02); press and hold pins, hides or marks it read (Hermit's only marks it read). The app's own menu lives here now. The first-run and erase
 // redirects the chat used to make are made here, since this is where the app opens.
 import { Redirect, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -15,7 +16,7 @@ import { SheetModal } from "../components/Sheet";
 import { useHermit } from "../hermit-context";
 import { currentLocale, t } from "../i18n";
 import { when } from "../format";
-import { modeChip, rowLine, rowSpoken, rowTime } from "../roster-view";
+import { modeChip, rowLine, rowSpoken, rowTime, unreadBadge } from "../roster-view";
 import { s } from "../theme";
 import { usePalette } from "../use-palette";
 
@@ -90,6 +91,8 @@ export default function RosterScreen() {
   const rowOf = (row: RosterRow) => {
     const line = rowLine(row);
     const preview = "key" in line ? t(line.key, line.vars) : line.text;
+    const tone = "key" in line && line.tone ? line.tone : "soft";
+    const badge = unreadBadge(row.unread);
     const at = rowTime(row);
     const time = at === undefined ? "" : said(at);
     const chip = modeChip(row.mode);
@@ -102,12 +105,21 @@ export default function RosterScreen() {
         sub={
           <View style={{ flexDirection: "row", alignItems: "center", gap: s.sm }}>
             {pinned ? <Icon name="pin" size={14} color={p.textSoft} /> : null}
-            <T v="small" color="soft" lines={1} style={{ flex: 1 }}>{preview}</T>
+            <T v={tone === "soft" ? "small" : "smallStrong"} color={tone} lines={1} style={{ flex: 1 }}>{preview}</T>
             {chip ? <Chip label={t(chip.key)} tone={chip.tone} /> : null}
+            {badge ? (
+              <View style={{ minWidth: 24, height: 24, borderRadius: 12, paddingHorizontal: 7, alignItems: "center", justifyContent: "center", backgroundColor: p.accent }}>
+                <T v="captionStrong" color={p.onAccent} tabular>{badge}</T>
+              </View>
+            ) : null}
           </View>
         }
-        a11y={rowSpoken({ name: row.bot.name, primary: row.bot.primary, preview, time, pinned, ...(chip ? { chip: t(chip.key) } : {}) }, { primary: t("HM-BOT-01.primary"), pinned: t("HM-BOT-01.pinned") })}
-        {...(row.bot.primary ? {} : { hint: t("HM-BOT-01.longPressHint"), onLongPress: () => { setRefused(undefined); setActing(row); } })}
+        a11y={rowSpoken(
+          { name: row.bot.name, primary: row.bot.primary, preview, time, pinned, ...(row.unread > 0 ? { unread: t("HM-BOT-01.unread", { count: String(row.unread) }) } : {}), ...(chip ? { chip: t(chip.key) } : {}) },
+          { primary: t("HM-BOT-01.primary"), pinned: t("HM-BOT-01.pinned") },
+        )}
+        hint={t(row.bot.primary ? "HM-BOT-01.markReadHint" : "HM-BOT-01.longPressHint")}
+        onLongPress={() => { setRefused(undefined); setActing(row); }}
         onPress={() => open(row)}
       />
     );
@@ -135,18 +147,26 @@ export default function RosterScreen() {
             <T v="title" role="header" style={{ marginBottom: s.lg }}>{acting.bot.name}</T>
             <View style={{ gap: s.md }}>
               <Group>
-                {acting.bot.hidden ? null : (
+                <Row
+                  icon="check"
+                  title={t("HM-BOT-01.markRead")}
+                  disabled={acting.unread === 0}
+                  onPress={() => void change(() => hermit!.bots.markRead(acting.bot.id))}
+                />
+                {acting.bot.primary || acting.bot.hidden ? null : (
                   <Row
                     icon="pin"
                     title={t(acting.bot.pinOrder !== null ? "HM-BOT-01.unpin" : "HM-BOT-01.pin")}
                     onPress={() => void change(() => hermit!.bots.pin(acting.bot.id, acting.bot.pinOrder === null))}
                   />
                 )}
-                <Row
-                  icon={acting.bot.hidden ? "eye" : "eye-off"}
-                  title={t(acting.bot.hidden ? "HM-BOT-01.show" : "HM-BOT-01.hide")}
-                  onPress={() => void change(() => hermit!.bots.hide(acting.bot.id, !acting.bot.hidden))}
-                />
+                {acting.bot.primary ? null : (
+                  <Row
+                    icon={acting.bot.hidden ? "eye" : "eye-off"}
+                    title={t(acting.bot.hidden ? "HM-BOT-01.show" : "HM-BOT-01.hide")}
+                    onPress={() => void change(() => hermit!.bots.hide(acting.bot.id, !acting.bot.hidden))}
+                  />
+                )}
               </Group>
               {refused ? <View accessibilityLiveRegion="polite"><Note icon="circle-alert" tone="amber" textColor="text" text={t(refused === "too_many_pins" ? "HM-BOT-01.pinLimit" : "HM-BOT-01.changeFailed")} /></View> : null}
             </View>

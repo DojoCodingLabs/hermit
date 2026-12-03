@@ -165,3 +165,22 @@ describe("bots store (BOT-W1)", () => {
     expect((await store.update("hermit", { grants: ["notes"] })).grants).toEqual([]);
   });
 });
+
+describe("#102: the roster's marks (sessions.read_at, #79 point 5)", () => {
+  test("a chat from before migration 22 has no mark and counts nothing unread; a new chat counts its first words", async () => {
+    await store.create({ id: "b1", ...TRAVEL });
+    await sql.exec("INSERT INTO sessions (id, attended, tainted, started_at, bot_id) VALUES ('old', 1, 0, 5, 'b1')");
+    await sql.exec("INSERT INTO chat_turns (session_id, role, text, untrusted, at, outcome) VALUES ('old', 'assistant', 'Hola.', 0, 6, 'reply')");
+    expect(await store.marks()).toEqual([]);
+    const { createSessions } = await import("../src/sessions.ts");
+    const sessions = createSessions(sql, () => 10);
+    await sessions.start({ id: "new", attended: true, botId: "b1" });
+    await sessions.addTurn("new", { role: "assistant", text: "Listo.", untrusted: false, outcome: "reply" });
+    await sessions.addTurn("new", { role: "user", text: "Gracias", untrusted: false });
+    expect(await store.marks()).toEqual([{ botId: "b1", unread: 1, waiting: 0, results: 0 }]);
+    // A chat nobody sees (an alone turn's) never counts.
+    await sessions.start({ id: "alone", attended: false, botId: "b1" });
+    await sessions.addTurn("alone", { role: "assistant", text: "Revisé.", untrusted: false, outcome: "reply" });
+    expect((await store.marks())[0]!.unread).toBe(1);
+  });
+});

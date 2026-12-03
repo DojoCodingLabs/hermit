@@ -16,8 +16,20 @@ export function typedWordOk(typed: string): boolean {
 }
 
 export interface NewBot { name: string; role: string; look?: BotLook; grants: SkillGroup[]; sources: BotSources; mode: PermissionMode | null }
-export type BotPatch = Partial<Pick<NewBot, "name" | "role" | "look" | "grants" | "sources">>;
-export interface RosterRow { bot: Bot; mode: PermissionMode; lastAt: number; preview?: { who: "user" | "bot"; text: string } }
+/** #102: `notify` is HM-BOT-04's Notifications switch (Hermit's too). */
+export type BotPatch = Partial<Pick<NewBot, "name" | "role" | "look" | "grants" | "sources">> & { notify?: boolean };
+/**
+ * #102 (spec 6.9): a row's status, from code, most pressing first: needs your OK while a card waits for the user, a new
+ * result not read yet, working while an alone turn of the bot runs.
+ */
+export type RosterStatus = "needs_ok" | "new_result" | "working";
+export const ROSTER_STATUSES: readonly RosterStatus[] = ["needs_ok", "new_result", "working"];
+export interface RosterRow {
+  bot: Bot; mode: PermissionMode; lastAt: number; preview?: { who: "user" | "bot"; text: string };
+  status?: RosterStatus;
+  /** #102: the bot's words and results in its chats since each was last read. */
+  unread: number;
+}
 export interface Roster { rows: RosterRow[]; hidden: RosterRow[] }
 export interface BotProposalView {
   offerId: string; name: string; role: string; look: BotLook; grants: SkillGroup[]; sources: BotSources;
@@ -56,6 +68,10 @@ export interface HermitBots {
   duplicate(id: string): Promise<BotChange>;
   pin(id: string, pinned: boolean): Promise<BotChange>;
   hide(id: string, hidden: boolean): Promise<BotChange>;
+  /** #102: Mark as read, from the roster's long press: every chat of the bot, read now. */
+  markRead(id: string): Promise<BotChange>;
+  /** #102: the chat screen shows `sessionId`, the bot's: read now, and the bot opened now (the idle check, spec 6.7). */
+  seen(id: string, sessionId: string): Promise<boolean>;
   reset(id: string): Promise<BotReset>;
   remove(id: string): Promise<BotChange>;
   notes(id: string, opts?: { query?: string; after?: MemoryCursor }): Promise<MemoryPage>;

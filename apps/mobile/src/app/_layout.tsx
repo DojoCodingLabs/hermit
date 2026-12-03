@@ -55,6 +55,7 @@ export default function RootLayout() {
           <Stack.Screen name="memory" options={{ title: t("HM-MEM-02.title"), headerShown: false }} />
           <Stack.Screen name="web" options={{ title: t("HM-WEB-01.title"), headerShown: false }} />
           <Stack.Screen name="settings" options={{ title: t("HM-SET-01.title"), headerShown: false }} />
+          <Stack.Screen name="bot-usage" options={{ title: t("HM-SET-01.botUsage"), headerShown: false }} />
           <Stack.Screen name="use" options={{ title: t("HM-SET-09.title"), headerShown: false }} />
           <Stack.Screen name="privacy" options={{ title: t("HM-SET-02.title"), headerShown: false }} />
           <Stack.Screen name="appearance" options={{ title: t("HM-SET-06.title"), headerShown: false }} />

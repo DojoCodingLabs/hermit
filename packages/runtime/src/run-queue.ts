@@ -85,3 +85,24 @@ export function createRunQueue(): RunQueue {
 export function queuedEngine(engine: CompletionEngine, queue: RunQueue, priority: RunPriority): CompletionEngine {
   return { complete: (req) => queue.run(priority, () => engine.complete(req), req.signal) };
 }
+
+/**
+ * #101: the same queue, with each job's own run timed and handed to `onMs`, never its wait in line. A model call is one
+ * job, so a turn's engine on this queue adds up the turn's model time.
+ */
+export function timedQueue(queue: RunQueue, now: () => number, onMs: (ms: number) => void): RunQueue {
+  return {
+    run: (priority, job, signal) =>
+      queue.run(priority, async () => {
+        const started = now();
+        try {
+          return await job();
+        } finally {
+          onMs(now() - started);
+        }
+      }, signal),
+    waiting: () => queue.waiting(),
+    busy: () => queue.busy(),
+    hold: (priority) => queue.hold(priority),
+  };
+}

@@ -381,6 +381,18 @@ export const MIGRATIONS: readonly Migration[] = [
       ALTER TABLE sessions ADD COLUMN read_at INTEGER;
       ALTER TABLE bots ADD COLUMN opened_at INTEGER;`,
   },
+  {
+    // #101 (spec 6.7, #81 point 9, #79 point 6): each bot's model time by the kind of turn, for Settings' usage by bot:
+    // the user's turns in the chat, handoffs and routines, wherever they ran. A later change to slot 22 takes the next
+    // free number (#79 point 7). Numbers only; erased with `bot_days`.
+    id: 23,
+    name: "bot_usage",
+    slice: "BOT-W2",
+    sql: `
+      ALTER TABLE bot_days ADD COLUMN model_ms_chat INTEGER NOT NULL DEFAULT 0 CHECK (model_ms_chat >= 0);
+      ALTER TABLE bot_days ADD COLUMN model_ms_handoff INTEGER NOT NULL DEFAULT 0 CHECK (model_ms_handoff >= 0);
+      ALTER TABLE bot_days ADD COLUMN model_ms_routine INTEGER NOT NULL DEFAULT 0 CHECK (model_ms_routine >= 0);`,
+  },
 ];
 
 /** Applies every migration not yet recorded, each in its own transaction. Returns the ids it applied. */

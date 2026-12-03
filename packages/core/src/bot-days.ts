@@ -35,7 +35,74 @@ export interface BotDays {
   countWake(botId: string, step: { routine: boolean; modelMs: number; charging: boolean }): Promise<void>;
   /** #99, spec 7: today's background model time on battery, across every bot. */
   batteryModelMs(): Promise<number>;
+  /**
+   * #101 (#81 point 9): one turn's model time for `botId` today, by kind: the user's turn in the chat (`chat`), or an
+   * alone turn a handoff or a routine started. Only the model's calls, timed on this phone.
+   */
+  countModelTime(botId: string, kind: ModelTimeKind, ms: number): Promise<void>;
+  /** #101: each bot's model time today and over the last 7 local days, for every bot with any in that week. */
+  usage(): Promise<BotUsage[]>;
 }
+
+/** #101: what started a bot's turn. The user's turns are chat time; handoffs and routines are background time. */
+export type ModelTimeKind = "chat" | "handoff" | "routine";
+
+/** #101: a bot's model time over some days, in ms. */
+export interface ModelTime {
+  /** The user's turns in the bot's chat. */
+  chatMs: number;
+  /** Handoffs and routines: alone turns, the app open or not. */
+  backgroundMs: number;
+  /** The background steps wakes ran on battery (`model_ms_battery`, #99): what a battery estimate is made from. */
+  batteryMs: number;
+}
+
+/** #101: one bot's model time today and over the last 7 local days, today included. */
+export interface BotUsage {
+  botId: string;
+  today: ModelTime;
+  week: ModelTime;
+}
+
+/** #101: the days a week of usage covers, today included. */
+export const USAGE_DAYS = 7;
+
+/**
+ * #81 point 9, spec 6.7 and 7: battery per bot is an estimate from model time times a rate measured on a real phone,
+ * labeled with that phone. `percentPerHour` is the battery an hour of background model time on battery used there, as
+ * `model_ms_battery` counts it.
+ */
+export interface BatteryMeasurement {
+  /** The phone it was measured on, as Settings names it ("Galaxy S26"). */
+  phone: string;
+  percentPerHour: number;
+}
+
+/**
+ * The measurement Settings estimates battery from. None yet: the one hourly bot's day on the S26 (#105) hasn't been
+ * measured, so Settings shows model time only and no battery number (#81 point 9).
+ */
+export const BOT_BATTERY_MEASUREMENT: BatteryMeasurement | undefined = undefined;
+
+/**
+ * #101: about how much battery `modelMsOnBattery` used, in whole percent, at the measured rate; "<1" when it is more than
+ * nothing but under one percent, so a small use never reads as none. Undefined with no measurement: no number to show.
+ */
+export function batteryEstimate(modelMsOnBattery: number, measured: BatteryMeasurement | undefined): number | "<1" | undefined {
+  if (!measured) return undefined;
+  const percent = (Math.max(0, modelMsOnBattery) / 3_600_000) * measured.percentPerHour;
+  if (percent > 0 && percent < 0.5) return "<1";
+  return Math.round(percent);
+}
+
+/** The local date `back` days before `day` ("2026-11-11", 6: "2026-11-05"), by the calendar, not by 24 hour steps. */
+function daysBefore(day: string, back: number): string {
+  const [y, m, d] = day.split("-").map(Number) as [number, number, number];
+  const at = new Date(Date.UTC(y, m - 1, d - back));
+  return `${pad(at.getUTCFullYear(), 4)}-${pad(at.getUTCMonth() + 1)}-${pad(at.getUTCDate())}`;
+}
+
+const KIND_COLUMN: Readonly<Record<ModelTimeKind, string>> = { chat: "model_ms_chat", handoff: "model_ms_handoff", routine: "model_ms_routine" };
 
 export function createBotDays(sql: SqlPort, opts: { now: () => number; timeZone: () => string }): BotDays {
   const today = () => localDay(opts.now(), opts.timeZone());
@@ -86,6 +153,34 @@ export function createBotDays(sql: SqlPort, opts: { now: () => number; timeZone:
     async batteryModelMs() {
       const [row] = await sql.query<{ n: number | null }>("SELECT SUM(model_ms_battery) AS n FROM bot_days WHERE day = ?", [today()]);
       return Number(row?.n ?? 0);
+    },
+    async countModelTime(botId, kind, ms) {
+      const n = Number.isFinite(ms) ? Math.max(0, Math.round(ms)) : 0;
+      const column = KIND_COLUMN[kind];
+      await sql.exec(
+        `INSERT INTO bot_days (bot_id, day, ${column}) VALUES (?, ?, ?) ON CONFLICT(bot_id, day) DO UPDATE SET ${column} = ${column} + excluded.${column}`,
+        [botId, today(), n],
+      );
+    },
+    async usage() {
+      const day = today();
+      const from = daysBefore(day, USAGE_DAYS - 1);
+      const rows = await sql.query<{ botId: string; day: string; chat: number; handoff: number; routine: number; battery: number }>(
+        `SELECT bot_id AS botId, day, model_ms_chat AS chat, model_ms_handoff AS handoff, model_ms_routine AS routine, model_ms_battery AS battery
+         FROM bot_days WHERE day >= ? AND day <= ? ORDER BY bot_id, day`,
+        [from, day],
+      );
+      const out = new Map<string, BotUsage>();
+      for (const r of rows) {
+        const u = out.get(r.botId) ?? { botId: r.botId, today: { chatMs: 0, backgroundMs: 0, batteryMs: 0 }, week: { chatMs: 0, backgroundMs: 0, batteryMs: 0 } };
+        out.set(r.botId, u);
+        for (const span of r.day === day ? [u.today, u.week] : [u.week]) {
+          span.chatMs += Number(r.chat);
+          span.backgroundMs += Number(r.handoff) + Number(r.routine);
+          span.batteryMs += Number(r.battery);
+        }
+      }
+      return [...out.values()];
     },
   };
   return api;

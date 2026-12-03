@@ -1,10 +1,10 @@
 import { cacheKeyFor, type BotPorts, type BotProposalView, type HermitBotsApi, type RunPriority } from "./bot-api.ts";
 import {
-  argsHash, calendarChoice, createA2aStore, createGroupsStore, createBotCardsStore, createBotDays, createBotsStore, createEventLog, createRoutinesStore, createHostCounter, createMemory, createMessageStore, createReminders, createSessions, createVaultStore, describeNowForModel, loginIndex, migrate,
+  argsHash, BOT_BATTERY_MEASUREMENT, calendarChoice, createA2aStore, createGroupsStore, createBotCardsStore, createBotDays, createBotsStore, createEventLog, createRoutinesStore, createHostCounter, createMemory, createMessageStore, createReminders, createSessions, createVaultStore, describeNowForModel, loginIndex, migrate,
   ReminderError, searchProvider, skillId, type SkillId,
   type ApprovalKeyPort, type OneTimeCodePort, type ApprovalOutcome, type ApprovalPort, type CalendarChoice, type CalendarPort, type ContactsPort, type HostCount, type MailRenderContext, type Memory, type MessageStore,
   type IntentLauncherPort, type NotifierPort, type Outcome, type Reminder, type ReplySenderPort, type SearchProvider, type SignerPort, type SqlPort, type StopSignal,
-  type FormKind, type LoginIndexEntry, type TranscriptEntry, type WebFetchPort, type ApprovalRequest, type SessionState, type TaintSource, type Msg,
+  type FormKind, type ModelTimeKind, type LoginIndexEntry, type TranscriptEntry, type WebFetchPort, type ApprovalRequest, type SessionState, type TaintSource, type Msg,
 } from "@hermit/core";
 import { activityDetail, activityRows, chainView, createAuditLog, decide, defaultRules, holds, stricterMode, withPay, type ActivityDetail, type ActivityRow, type ChainView } from "@hermit/cage";
 import { addReads, calendarSkills, extractReadable, intentSkillRuntimes, memorySkills, messageSkills, readWebSkills, reminderSkills, runTurn, searchWebSkills, STOPPED_NOTE, type AnswerWords, type Choice, type PaymentReceipt, type PeopleDeps, type SkillRuntime, type StepEvent, type WebLanguage, type WebPageRecord } from "@hermit/agent";
@@ -29,7 +29,8 @@ import { createFormFill, type FormFill } from "./form-fill.ts";
 import { createWebTasks, type WebOffer, type WebTasks } from "./web-tasks.ts";
 import { repairWebStep } from "./web-repair.ts";
 import { capabilityAnswer, type CapabilityAccess } from "./capabilities.ts";
-import { createRunQueue, queuedEngine, type RunQueue } from "./run-queue.ts";
+import { botUsageView, type BotUsageView } from "./bot-usage.ts";
+import { createRunQueue, queuedEngine, timedQueue, type RunQueue } from "./run-queue.ts";
 import { botMenu, cageFor, roleFor, type BotTurn } from "./bot-turns.ts";
 import { createBotsApi, isModeSetting } from "./bots.ts";
 import { createBotProposals, createBotRuntime } from "./bot-proposals.ts";
@@ -307,6 +308,11 @@ export interface Hermit extends HermitBotsApi {
    * guards and the day's battery budget: at most one handoff or one routine. `wanted`: whether the native job is needed.
    */
   botsWake: BotsWake;
+  /**
+   * #101 (HM-SET-01, spec 6.7): usage by bot. Each bot's model time today and over the last 7 local days, chat apart
+   * from background, as this phone measured it; battery only once a phone measured it (#81 point 9).
+   */
+  botUsage(): Promise<BotUsageView>;
   /** The notification listener feeds this (live, or the native queue on start). */
   messages: MessageStore;
   activity(): Promise<{ rows: ActivityRowView[]; chain: ChainView }>;
@@ -487,7 +493,16 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
   // reader inside a turn at the turn's, the night's as a routine, a screen's own (connector drafts, a web task's reader
   // and repair) as the user's.
   const queue = ports.queue ?? createRunQueue();
-  const engineAt = (priority: RunPriority): CompletionEngine => queuedEngine(ports.engine, queue, priority);
+  // #101: with `meter`, each call's own time (not its wait in line) goes to it: a turn's model time.
+  const engineAt = (priority: RunPriority, meter?: (ms: number) => void): CompletionEngine => queuedEngine(ports.engine, meter ? timedQueue(queue, ports.now, meter) : queue, priority);
+  /**
+   * #101 (#81 point 9): one turn's model time for its bot, by kind, in `bot_days`. Numbers only, on the phone. A turn with
+   * no model time writes nothing, and a write that fails never fails the turn it measured.
+   */
+  const countModelTime = async (botId: string, kind: ModelTimeKind, ms: number) => {
+    if (!(ms > 0)) return;
+    await botDays.countModelTime(botId, kind, ms).catch(() => {});
+  };
 
   // The settings table. Its one writer of the permission mode goes to `modes` only; every other caller, the app's screens
   // included, gets `settings`, which refuses it, so nothing holding the settings can turn on Don't ask without the typed
@@ -1030,11 +1045,14 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
    * One of the chat's own turns (`send`, `continueReply`) in a session: it holds its priority in the queue until it ends,
    * so lower-priority work waits for the whole turn, not just its current call (spec 6.6), and its bot is marked running.
    */
-  const inTurn = <T>(sessionId: string, priority: RunPriority, run: (session: SessionState, botId: string) => Promise<T>): Promise<T> => {
+  const inTurn = <T>(sessionId: string, priority: RunPriority, run: (session: SessionState, botId: string, engine: CompletionEngine) => Promise<T>): Promise<T> => {
     const handedOut = botOf.get(sessionId);
     if (handedOut !== undefined && clearing.has(handedOut)) return Promise.reject(new ClearingError());
     const release = queue.hold(priority);
     let unmark = handedOut !== undefined ? markRunning(handedOut, sessionId) : undefined;
+    // #101: the turn's engine times each model call; the sum is the bot's chat time, a stopped or failed turn's too.
+    let modelMs = 0;
+    let ranFor: string | undefined;
     return (async () => {
       try {
         const session = await sessions.load(sessionId);
@@ -1043,8 +1061,10 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
         if (clearing.has(botId)) throw new ClearingError();
         botOf.set(sessionId, botId);
         unmark ??= markRunning(botId, sessionId);
-        return await run(session, botId);
+        ranFor = botId;
+        return await run(session, botId, engineAt(priority, (ms) => (modelMs += ms)));
       } finally {
+        if (ranFor !== undefined) await countModelTime(ranFor, "chat", modelMs);
         unmark?.();
         release();
       }
@@ -1343,6 +1363,8 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
     if (clearing.has(botId)) throw new ClearingError();
     const release = queue.hold("user");
     const unmark = markRunning(botId, sessionId);
+    // #101: a member's answer is the user's own turn, so its model time is that bot's chat time.
+    let modelMs = 0;
     try {
       const base = await turnFor(botId);
       // R3 in groups: the turn decides with the stricter of its own mode and the mode of every bot whose words it reads, so
@@ -1364,7 +1386,7 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
       const taintBefore = group.taint.length;
       const session: SessionState = { id: sessionId, taint: [...group.taint, ...input.taint], unattended: false, botId };
       addReads(session, turn.profileReads);
-      const engine = engineAt("user");
+      const engine = engineAt("user", (ms) => (modelMs += ms));
       const held = (def: SkillDef, source?: string) => !GROUP_OFF.has(def.id) && holds(cage, { id: def.id, group: def.group, source });
       const provider = ports.web ? searchProvider(await settings.get("search.provider")) : undefined;
       const peopleDeps = holds(cage, { group: "contacts" }) ? people() : undefined;
@@ -1418,6 +1440,7 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
         untrusted: session.taint.length > 0,
       };
     } finally {
+      await countModelTime(botId, "chat", modelMs);
       unmark();
       release();
     }
@@ -1503,15 +1526,14 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
     // The user's own turn, run as the session's bot (spec 6.6): its values are this turn's, built for that bot.
     send: async (sessionId, text, live = {}) => {
       try {
-        return await inTurn(sessionId, "user", async (session, botId) => {
+        return await inTurn(sessionId, "user", async (session, botId, engine) => {
       const turn = await turnFor(botId);
       // Security review 00:40: what the prompt's notes were read from, this session has read too, before any model call.
       addReads(session, turn.profileReads);
       const history = await sessions.history(sessionId, HISTORY_TURNS);
       const before = history.length;
       const taintBefore = session.taint.length;
-      // Every call of this turn waits in the queue as the user's, its readers' too.
-      const engine = engineAt("user");
+      // Every call of this turn (`engine`, from inTurn) waits in the queue as the user's, its readers' too, and is timed.
       // Spec 6.4: the bot uses only what it holds, by a skill's group or, for a connector's or a server's, by its source.
       const held = (def: SkillDef, source?: string) => holds(turn.cage, { id: def.id, group: def.group, source });
 
@@ -1663,12 +1685,12 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
     },
     // Seguir, a reply the user is waiting for: it holds that priority, as the session's bot, with the bot's cache key (a
     // long reply's Seguir reads under the bot's own long key).
-    continueReply: (sessionId, live = {}) => inTurn(sessionId, "reply", async (session, botId) => {
+    continueReply: (sessionId, live = {}) => inTurn(sessionId, "reply", async (session, botId, engine) => {
       // Seguir is the user's tap in the chat: never a night run, a briefing or anything else without them.
       if (session.unattended) throw new Error("Seguir runs only in the chat's own attended sessions.");
       const last = await sessions.lastReply(sessionId);
       const turn = last?.cut ? await turnFor(botId) : undefined;
-      const model = turn ? portFor(turn, engineAt("reply")) : undefined;
+      const model = turn ? portFor(turn, engine) : undefined;
       if (!last?.cut || !turn || !model?.continueReply) throw new Error("Nothing to continue: the latest turn isn't a reply that stopped short.");
       // Security review 00:40: the reply prompt holds the bot's notes too.
       addReads(session, turn.profileReads);
@@ -1833,49 +1855,59 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
       run: (botId) => handoffs.run(botId),
     },
     botsWake,
-    runAlone(botId, input, live = {}) {
-      return runAloneTurn(
-        {
-          sessions,
-          queue,
-          audit,
-          clearing,
-          markRunning: markAlone,
-          turnFor,
-          engineAt,
-          modelFor: (turn, engine, extra) => portFor(turn, engine, extra),
-          skillsFor: async ({ botId: id, engine, userText, signal, held, taskId, mode }) => {
-            const provider = ports.web ? searchProvider(await settings.get("search.provider")) : undefined;
-            const extra = await extraForTurn(userText, held);
-            const mcpSkills = extra.flatMap((x) => (x.mcp ? [x.mcp] : []));
-            const connSkills = extra.flatMap((x) => (x.connector ? [x.connector] : []));
-            const list = [
-              ...skills({ engine, notes: memory.forBot(id), signal, onPage: () => {}, provider }),
-              ...mcpRuntimes(mcpSkills, { engine, language: webLanguage(userText), signal }),
-              ...connectorRuntimes(connSkills),
-              ...(payments ? [await payments.runtime()] : []),
-              ...merchantTurn({ engine, signal, onPage: () => {} }),
-              ...handoffs.runtimes({ botId: id, mode, ...(taskId !== undefined ? { taskId } : {}) }),
-            ].filter((r) => held(r.def, r.source));
-            // #90: reply_to_bot only in a turn a handoff started, bound by code to that task.
-            const answer = taskId !== undefined && held(replyToBotDef as SkillDef) ? [replyToBotDef as SkillDef] : [];
-            return { skills: list, extraDefs: [...extra.map((x) => (x.mcp ?? x.connector)!.def), ...answer] };
+    async botUsage() {
+      const [bots, usage] = await Promise.all([store.list(), botDays.usage()]);
+      return botUsageView(bots, usage, BOT_BATTERY_MEASUREMENT);
+    },
+    async runAlone(botId, input, live = {}) {
+      // #101: a handoff's or a routine's model time, for the bot that worked, wherever the turn ran.
+      let modelMs = 0;
+      try {
+        return await runAloneTurn(
+          {
+            sessions,
+            queue,
+            audit,
+            clearing,
+            markRunning: markAlone,
+            turnFor,
+            engineAt: (priority) => engineAt(priority, (ms) => (modelMs += ms)),
+            modelFor: (turn, engine, extra) => portFor(turn, engine, extra),
+            skillsFor: async ({ botId: id, engine, userText, signal, held, taskId, mode }) => {
+              const provider = ports.web ? searchProvider(await settings.get("search.provider")) : undefined;
+              const extra = await extraForTurn(userText, held);
+              const mcpSkills = extra.flatMap((x) => (x.mcp ? [x.mcp] : []));
+              const connSkills = extra.flatMap((x) => (x.connector ? [x.connector] : []));
+              const list = [
+                ...skills({ engine, notes: memory.forBot(id), signal, onPage: () => {}, provider }),
+                ...mcpRuntimes(mcpSkills, { engine, language: webLanguage(userText), signal }),
+                ...connectorRuntimes(connSkills),
+                ...(payments ? [await payments.runtime()] : []),
+                ...merchantTurn({ engine, signal, onPage: () => {} }),
+                ...handoffs.runtimes({ botId: id, mode, ...(taskId !== undefined ? { taskId } : {}) }),
+              ].filter((r) => held(r.def, r.source));
+              // #90: reply_to_bot only in a turn a handoff started, bound by code to that task.
+              const answer = taskId !== undefined && held(replyToBotDef as SkillDef) ? [replyToBotDef as SkillDef] : [];
+              return { skills: list, extraDefs: [...extra.map((x) => (x.mcp ?? x.connector)!.def), ...answer] };
+            },
+            render: async () => renderFor(ports.web ? searchProvider(await settings.get("search.provider")) : undefined),
+            peopleFor: (turn) => (holds(turn.cage, { group: "contacts" }) ? people() : undefined),
+            hasPayments: payments !== undefined,
+            timeZone: ports.timeZone,
+            now: ports.now,
+            newId: ports.newId,
+            onBlockedEvent: async (sessionId, skill) => {
+              await events.record({ name: "EVT-CAGE-01", sessionId, props: { skill } });
+            },
+            cards: cardsStore,
           },
-          render: async () => renderFor(ports.web ? searchProvider(await settings.get("search.provider")) : undefined),
-          peopleFor: (turn) => (holds(turn.cage, { group: "contacts" }) ? people() : undefined),
-          hasPayments: payments !== undefined,
-          timeZone: ports.timeZone,
-          now: ports.now,
-          newId: ports.newId,
-          onBlockedEvent: async (sessionId, skill) => {
-            await events.record({ name: "EVT-CAGE-01", sessionId, props: { skill } });
-          },
-          cards: cardsStore,
-        },
-        botId,
-        input,
-        live,
-      );
+          botId,
+          input,
+          live,
+        );
+      } finally {
+        await countModelTime(botId, input.kind, modelMs);
+      }
     },
     // SL-33 and SL-35: the vault, the profile inside it and form filling, over the same database and signed log. They
     // add no skill and nothing to the menu, so the model sees nothing of them (FR-VAULT-02).

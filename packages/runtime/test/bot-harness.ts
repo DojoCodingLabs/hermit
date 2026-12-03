@@ -96,6 +96,8 @@ export interface WorldOptions {
   people?: boolean;
   /** #90: a testnet wallet, the approval key and the pay ports, so `pay` is on the menu of a bot that holds wallet_pay. */
   pay?: boolean;
+  /** #101: how long each model call takes on the world's clock, in ms; none by default. */
+  callMs?: number;
 }
 
 /** A made-up testnet wallet for `pay` (alone-turns.test.ts's). */
@@ -171,6 +173,7 @@ function world(sql: SqlPort, script: Step[], opts: WorldOptions = {}) {
       requests.push(req);
       if (gate) await stoppable(gate.promise, req.signal);
       if (req.signal?.aborted) throw new Error("Stopped by the user.");
+      clock += opts.callMs ?? 0;
       const step = steps.shift() ?? '{"choice":"respond"}';
       const { text, stop } = typeof step === "string" ? { text: step, stop: undefined } : step;
       if (!req.jsonSchema) for (const ch of text.match(/[\s\S]{1,6}/g) ?? []) req.onToken?.(ch);

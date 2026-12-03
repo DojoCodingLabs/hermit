@@ -230,6 +230,14 @@ export const shots = [
   core({ id: "HM-WEB-02", name: "Web task, the plan", route: "browser", variant: "plan", params: { recipe: "farmacia" }, mockup: "web-plan" }),
   core({ id: "HM-WEB-02", name: "Web task, running", route: "browser", variant: "running", params: { recipe: "farmacia" }, act: startTask }),
   core({ id: "HM-SET-01", name: "Settings", route: "settings", mockup: "settings-root" }),
+  // #101: usage by bot, from Settings: model time per bot, today and the week, chat apart from background; no battery
+  // number until a phone measured it.
+  core({ id: "HM-SET-01", name: "HM-SET-01 Settings with Bot usage", route: "settings", file: "settings-bot-usage", act: async (page) => {
+    await page.getByText(/^(Uso de los bots|Bot usage)$/).first().scrollIntoViewIfNeeded({ timeout: 5000 });
+    await page.waitForTimeout(400);
+  } }),
+  core({ id: "HM-SET-01", name: "HM-SET-01 Bot usage", route: "bot-usage", file: "bot-usage" }),
+  other({ id: "HM-SET-01", name: "HM-SET-01 Bot usage, Hermit alone with nothing yet", route: "bot-usage", variant: "empty", file: "bot-usage-empty" }),
   core({ id: "HM-SET-10", name: "HM-SET-10 Device lab, ready", route: "device-lab", file: "device-lab-ready" }),
   core({ id: "HM-SET-10", name: "HM-SET-10 Device lab, battery saver on", route: "device-lab", variant: "battery", file: "device-lab-battery" }),
   core({ id: "HM-SET-10", name: "HM-SET-10 Device lab, no model yet", route: "device-lab", variant: "fresh", file: "device-lab-no-model" }),

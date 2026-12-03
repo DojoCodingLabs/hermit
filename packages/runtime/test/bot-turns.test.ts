@@ -165,7 +165,8 @@ test("clear conversation clears one bot, and nothing while its turn runs", async
 test("no engine call bypasses the queue, and no cache key is Hermit's by accident", () => {
   const src = readFileSync(new URL("../src/hermit.ts", import.meta.url), "utf8");
   expect(src.match(/ports\.engine/g)).toHaveLength(1);
-  expect(src).toMatch(/const engineAt = \(priority: RunPriority\)(: CompletionEngine)? => queuedEngine\(ports\.engine, queue, priority\)/);
+  // #101: a turn's engine may time its calls, on the same queue.
+  expect(src).toMatch(/const engineAt = \(priority: RunPriority, meter\?: \(ms: number\) => void\)(: CompletionEngine)? => queuedEngine\(ports\.engine, meter \? timedQueue\(queue, ports\.now, meter\) : queue, priority\)/);
   expect(src).not.toMatch(/"hermit-v1"/);
 });
 test("a chat turn, Seguir and the night run at their priorities, and Seguir keeps the bot's key", async () => {

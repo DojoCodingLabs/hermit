@@ -288,11 +288,11 @@ describe("clearTables (on a real SQLite)", () => {
     await expect(clearTables(sql, schemaTables())).resolves.toBeUndefined();
   });
   test("the erase list covers the bot tables", () => expect(schemaTables()).toEqual(expect.arrayContaining(["bots", "bot_grants", "bot_sources"])));
-  test("#91: Delete everything clears the bots' day counters (migration 22)", async () => {
+  test("#91, #101: Delete everything clears the bots' day counters and model time (migrations 22 and 23)", async () => {
     const sql = nodeSql();
     await migrate(sql);
     expect(schemaTables()).toContain("bot_days");
-    await sql.exec("INSERT INTO bot_days (bot_id, day, handoff_turns) VALUES ('b1', '2026-11-11', 24)");
+    await sql.exec("INSERT INTO bot_days (bot_id, day, handoff_turns, model_ms_chat, model_ms_handoff, model_ms_routine) VALUES ('b1', '2026-11-11', 24, 12000, 3000, 4000)");
     await clearTables(sql, schemaTables());
     expect(await sql.query("SELECT bot_id FROM bot_days")).toEqual([]);
   });

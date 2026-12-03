@@ -743,7 +743,25 @@ const groupsApi = {
   },
 };
 
+// #101: usage by bot (HM-SET-01). Made-up model time; no battery figure, since no phone measured it yet (#105).
+const usageOf: Record<string, [number, number, number, number]> = v === "empty" ? {} : {
+  // [today in chat, today in the background, week in chat, week in the background], in seconds.
+  [HERMIT_BOT_ID]: [400, 0, 2_350, 95],
+  b1: [180, 660, 1_270, 4_420],
+  b2: [0, 245, 310, 1_860],
+  b3: [25, 0, 540, 0],
+};
+const usageRow = (b: Bot) => {
+  const [tc, tb, wc, wb] = usageOf[b.id] ?? [0, 0, 0, 0];
+  return {
+    botId: b.id, name: b.name, primary: b.primary, ...(b.look ? { look: b.look } : {}),
+    today: { chatMs: tc * 1000, backgroundMs: tb * 1000, batteryMs: 0 },
+    week: { chatMs: wc * 1000, backgroundMs: wb * 1000, batteryMs: 0 },
+  };
+};
+
 export const fakeHermit = {
+  botUsage: () => Promise.resolve({ rows: allBots.map(usageRow) }),
   init: ok(undefined),
   bots: botsApi,
   groups: groupsApi,

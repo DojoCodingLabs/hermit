@@ -30,3 +30,4 @@ export type { ConnectProblem, ConnectReview, ConnectReviewResult, ConnectStep, I
 export * from "./web-task.ts";
 export * from "./web-tasks.ts";
 export * from "./pay.ts";
+export * from "./bot-usage.ts";

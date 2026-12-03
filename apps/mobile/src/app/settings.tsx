@@ -94,6 +94,7 @@ export default function Settings() {
 
 /** HM-BOT-04's global mode: how Hermit and every bot without its own mode act. Raising it opens the same warnings; the runtime asks the fingerprint. */
 function BotModesSection() {
+  const router = useRouter();
   const { status } = useHermit();
   const hermit = status.kind === "ready" ? status.hermit : undefined;
   const [mode, setMode] = useState<PermissionMode>("ask");
@@ -128,6 +129,8 @@ function BotModesSection() {
           onPress={() => { setRefused(undefined); setOpen(true); }}
         />
         <BotMessagesRow />
+        {/* #101: usage by bot, model time and (once a phone measured it) battery, measured here and kept here. */}
+        <Row icon="history" title={t("HM-SET-01.botUsage")} sub={t("HM-SET-01.botUsageSub")} top chevron role="link" onPress={() => router.push("/bot-usage")} />
       </Group>
       {refused ? <Refusal reason={refused} name="Hermit" /> : null}
       <ModeSheet open={open} current={mode} global={mode} allowInherit={false} onConfirm={(m, typed) => void change(m, typed)} onClose={() => setOpen(false)} />

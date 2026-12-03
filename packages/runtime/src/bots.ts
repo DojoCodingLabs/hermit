@@ -1,12 +1,15 @@
 import {
-  argsHash, BotError, MAX_BOTS, needsFingerprint, PERMISSION_MODES, RESERVED_GROUPS,
-  type Bot, type BotsStore, type Memory, type PermissionMode, type Sessions, type SkillGroup,
+  argsHash, BotError, MAX_BOTS, needsFingerprint, nextRun, parseRoutine, PERMISSION_MODES, RESERVED_GROUPS, RoutineError,
+  type Bot, type BotsStore, type Memory, type PermissionMode, type Routine, type RoutineRun, type RoutinesStore, type Sessions,
+  type SkillGroup,
 } from "@hermit/core";
 import type { AuditSink } from "@hermit/agent";
 import {
   typedWordOk,
   type BotChange, type BotPatch, type BotPorts, type BotProposalView, type BotRefusal, type HermitBots, type HermitModes, type RosterRow,
+  type RoutineChange, type RoutineRefusal, type RoutineRunReason, type RoutineView,
 } from "./bot-api.ts";
+import type { AloneTurnInput, AloneTurnResult } from "./alone-turns.ts";
 import type { Hermit, SettingKey } from "./hermit.ts";
 
 /**
@@ -42,6 +45,10 @@ export interface BotsApiDeps {
   say?(key: string): string;
   /** Hermit's offers (Task 12). Without them no offer exists: `proposal` finds none and an `offerId` is gone. */
   proposals?: BotProposals;
+  /** Routines (#97): their rows, and the alone turn a Test runs. */
+  routines: RoutinesStore;
+  runAlone(botId: string, input: AloneTurnInput): Promise<AloneTurnResult>;
+  timeZone(): string;
   newId(): string;
   now(): number;
 }
@@ -68,6 +75,7 @@ const PROMPTS: Readonly<Record<FingerprintReason, string>> = {
 type BotReason =
   | "bot.created" | "bot.updated" | "bot.granted" | "bot.duplicated" | "bot.pinned" | "bot.hidden" | "bot.reset" | "bot.deleted"
   | "bot.note_shared" | `mode.${PermissionMode}` | "mode.inherit";
+type RoutineReason = "routine.added" | "routine.updated" | "routine.on" | "routine.off" | "routine.removed" | "routine.tested";
 
 /** The global mode is the user's act in Settings, about no bot: logged under the id the screens' own acts use. */
 const USER_ACT = "user";
@@ -102,6 +110,25 @@ function storeRefusal(err: unknown): BotChange {
 
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+const routineRefused = (reason: RoutineRefusal): RoutineChange => ({ kind: "refused", reason });
+
+/** The routines store's refusals are the API's; a trust error is a bug in the caller, so it throws. */
+function routineRefusal(err: unknown): RoutineChange {
+  if (err instanceof RoutineError && err.code !== "bad_trust") return routineRefused(err.code);
+  throw err;
+}
+
+/**
+ * How an alone turn ended, as a run (#83): a reply is done, and changed when a step ran or waits as a suggestion; the
+ * rest failed, with a code the screen words (HM-BOT-04.routineReason.*), never the model's.
+ */
+export function runEnd(out: AloneTurnResult): { state: "done" | "failed"; reason?: RoutineRunReason; changed: boolean } {
+  const changed = out.executed.some((x) => x.ok) || out.blocked.length > 0;
+  if (out.kind === "final") return { state: "done", changed };
+  if (out.kind === "error") return { state: "failed", reason: out.code ?? "error", changed };
+  return { state: "failed", reason: out.kind, changed };
+}
+
 /**
  * The coordinator's ruling on Task 12's concern 3: a group no screen shows (RESERVED_GROUPS, vault_logins in wave 1) is
  * never granted, whoever asks, so the user never grants what they can't see.
@@ -119,6 +146,18 @@ export function createBotsApi(deps: BotsApiDeps): { bots: HermitBots; modes: Her
    */
   const log = (botId: string, reason: BotReason) =>
     deps.audit.append({ ts: deps.now(), event: "bot", skill: "bot", sessionId: botId, outcome: "ok", reason, ...(botId === USER_ACT ? {} : { bot: botId }) });
+
+  /** A routine's change, by its bot and its id; never its words. */
+  const logRoutine = (r: Pick<Routine, "id" | "botId">, reason: RoutineReason) =>
+    deps.audit.append({ ts: deps.now(), event: "routine", skill: "routine", sessionId: r.botId, outcome: "ok", reason, bot: r.botId, routine: r.id });
+
+  /** The routine with its newest run that ended. */
+  const view = async (r: Routine): Promise<RoutineView> => {
+    const last = (await deps.routines.runs(r.id)).find((run) => run.state !== "running");
+    return last ? { ...r, lastRun: last } : r;
+  };
+  /** One Test at a time, across every bot (#83 point 6). */
+  let testing = false;
 
   const globalMode = async (): Promise<PermissionMode> => {
     const set = await deps.settings.get(MODE_SETTING);
@@ -371,6 +410,101 @@ export function createBotsApi(deps: BotsApiDeps): { bots: HermitBots; modes: Her
       await deps.audit.append({ ts: deps.now(), sessionId: id, event: "call_proposed", skill: "forget", argsHash: hash, bot: id });
       await deps.audit.append({ ts: deps.now(), sessionId: id, event: "executed", skill: "forget", argsHash: hash, outcome: "ok", bot: id });
       return true;
+    },
+
+    async routines(botId) {
+      return Promise.all((await deps.routines.list(botId)).map(view));
+    },
+
+    previewRoutine(words) {
+      const now = deps.now();
+      const parsed = parseRoutine(words, { now, timeZone: deps.timeZone() });
+      if (!parsed.ok) return { kind: "refused", reason: "cant_parse" };
+      // The battery floor, as the store keeps it: the screen says "around".
+      return { kind: "ok", rule: parsed.rule, nextAt: nextRun(parsed.rule, now, { timeZone: deps.timeZone(), charging: false }) };
+    },
+
+    async addRoutine(botId, words) {
+      let routine: Routine;
+      try {
+        // Typed on HM-BOT-03 or HM-BOT-04: the user's own words (spec 7).
+        routine = await deps.routines.add({ id: deps.newId(), botId, words, trust: "typed" });
+      } catch (err) {
+        return routineRefusal(err);
+      }
+      await logRoutine(routine, "routine.added");
+      return { kind: "done", routine: await view(routine) };
+    },
+
+    async updateRoutine(id, words) {
+      let routine: Routine;
+      try {
+        routine = await deps.routines.update(id, { words, trust: "typed" });
+      } catch (err) {
+        return routineRefusal(err);
+      }
+      await logRoutine(routine, "routine.updated");
+      return { kind: "done", routine: await view(routine) };
+    },
+
+    async setRoutineActive(id, active) {
+      const before = await deps.routines.get(id);
+      if (!before) return routineRefused("not_found");
+      if (before.active === active) return { kind: "done", routine: await view(before) };
+      let routine: Routine;
+      try {
+        routine = await deps.routines.setActive(id, active);
+      } catch (err) {
+        return routineRefusal(err);
+      }
+      await logRoutine(routine, active ? "routine.on" : "routine.off");
+      return { kind: "done", routine: await view(routine) };
+    },
+
+    async removeRoutine(id) {
+      const routine = await deps.routines.get(id);
+      if (!routine) return routineRefused("not_found");
+      try {
+        await deps.routines.remove(id);
+      } catch (err) {
+        return routineRefusal(err);
+      }
+      await logRoutine(routine, "routine.removed");
+      return { kind: "done", routine };
+    },
+
+    async testRoutine(id) {
+      const routine = await deps.routines.get(id);
+      if (!routine) return { kind: "refused", reason: "not_found" };
+      if (testing) return { kind: "refused", reason: "busy" };
+      testing = true;
+      try {
+        const run = await deps.routines.startRun({ id: deps.newId(), routineId: id, test: true });
+        await logRoutine(routine, "routine.tested");
+        const started = deps.now();
+        let end: ReturnType<typeof runEnd>;
+        try {
+          // As a wake would run it: alone, under the bot's mode, the user's words only when they were typed or confirmed.
+          end = runEnd(await deps.runAlone(routine.botId, {
+            kind: "routine",
+            routineId: routine.id,
+            instruction: routine.instruction,
+            trusted: routine.trust !== "untrusted",
+            ...(routine.taintKind ? { taintKind: routine.taintKind } : {}),
+          }));
+        } catch {
+          end = { state: "failed", reason: "error", changed: false };
+        }
+        // The turn's own time until per-bot model time is metered (#81 point 9): an upper bound on its model time.
+        const finished: RoutineRun = await deps.routines.finishRun(run.id, { ...end, modelMs: deps.now() - started });
+        return { kind: "done", run: finished };
+      } finally {
+        testing = false;
+      }
+    },
+
+    async routineRuns(id) {
+      return deps.routines.runs(id);
     },
   };
 

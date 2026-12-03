@@ -72,7 +72,7 @@ describe("schema (PRD 2.9)", () => {
   test("BOT-W2 (migration 18): a database at migration 17 applies only 18 and enforces A2A table checks", async () => {
     const sql = nodeSql();
     await migrate(sql, MIGRATIONS.filter((m) => m.id <= 17));
-    expect(await migrate(sql)).toEqual([18]);
+    expect(await migrate(sql, MIGRATIONS.filter((m) => m.id <= 18))).toEqual([18]);
 
     const tables = (await sql.query<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")).map((t) => t.name);
     expect(tables).toContain("a2a_tasks");

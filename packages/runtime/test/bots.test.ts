@@ -6,13 +6,13 @@
 import { describe, expect, test, vi } from "vitest";
 import { nodeSql } from "@hermit/sql-node";
 import {
-  conversationId, createBotsStore, createMemory, createSessions, MAX_BOTS, migrate,
+  conversationId, createBotsStore, createMemory, createRoutinesStore, createSessions, MAX_BOTS, migrate,
   type Bot, type BotSources, type SkillGroup,
 } from "@hermit/core";
 import { createAuditLog, ed25519Signer } from "@hermit/cage";
 import type { BotChange, BotPatch, BotProposalView, HermitBotsApi, NewBot } from "../src/bot-api.ts";
 import { createBotsApi, type BotProposals } from "../src/bots.ts";
-import { copy, NOW, setup } from "./bot-harness.ts";
+import { copy, NOW, setup, unusedAlone } from "./bot-harness.ts";
 
 const none: BotSources = { sites: [], connectors: [] };
 const META: NewBot = { name: "Noticias", role: "Resumes las noticias de tus temas.", grants: ["web_read"], sources: { sites: ["facebook.com"], connectors: [] }, mode: null };
@@ -425,7 +425,9 @@ describe("the rest of the bots API", () => {
   test("Hermit is the bots API the app calls", async () => {
     const w = await setup([]);
     const app: HermitBotsApi = w.hermit;
-    expect(Object.keys(app.bots).sort()).toEqual(["chats", "create", "deleteNote", "duplicate", "get", "hide", "notes", "pin", "proposal", "remove", "reset", "roster", "shareNote", "update"]);
+    expect(Object.keys(app.bots).sort()).toEqual([
+      "addRoutine", "chats", "create", "deleteNote", "duplicate", "get", "hide", "notes", "pin", "previewRoutine", "proposal", "remove", "removeRoutine", "reset", "roster", "routineRuns", "routines", "setRoutineActive", "shareNote", "testRoutine", "update", "updateRoutine",
+    ]);
     expect(Object.keys(app.modes).sort()).toEqual(["global", "of", "setBot", "setGlobal"]);
   });
 
@@ -473,6 +475,7 @@ describe("a proposal's offer (F-M15)", () => {
       settings: { get: async (k) => values.get(k), set: async (k, v) => void values.set(k, v) },
       audit: createAuditLog(sql, ed25519Signer(new Uint8Array(32).fill(3))),
       clear: async () => "s", busy: () => false, confirm, proposals, newId: () => `n${++n}`, now: () => NOW,
+      routines: createRoutinesStore(sql, { now: () => NOW, timeZone: () => "UTC" }), runAlone: unusedAlone, timeZone: () => "UTC",
     });
   }
 

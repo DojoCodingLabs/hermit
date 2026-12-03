@@ -32,6 +32,18 @@ const pickMode = async (page, name) => {
   await page.getByRole("radio", { name }).first().click({ timeout: 5000 });
   await page.waitForTimeout(700);
 };
+const toRoutines = async (page) => {
+  await page.getByText(/^(Rutinas|Routines)$/).first().scrollIntoViewIfNeeded({ timeout: 5000 });
+  await page.waitForTimeout(400);
+};
+/** Types a routine's words in the shot's language; the screen reads them back as they are typed. */
+const typeRoutine = (words) => async (page) => {
+  const lang = new URL(page.url()).searchParams.get("lang") ?? "es-419";
+  const field = page.getByLabel(/^(Qué hacer y cuándo|What to do and when)$/).first();
+  await field.scrollIntoViewIfNeeded({ timeout: 5000 });
+  await field.fill(words[lang]);
+  await page.waitForTimeout(600);
+};
 const startTask = tap(/^(Empezar|Start)$/);
 /** Q155: the request, in the language of the shot (params may be a function of the language). */
 const recipeAsk = (lang) => ({ say: lang === "en" ? "Give me a recipe for rice pudding" : "Dame una receta de arroz con leche" });
@@ -120,6 +132,21 @@ export const shots = [
   other({ id: "HM-BOT-04", name: "HM-BOT-04 A refusal in code's words (too many pins)", route: "bot-settings", params: { bot: "b3" }, file: "bot-settings-refused", act: async (page) => {
     await page.getByText(/^(Fijar arriba|Pin to the top)$/).first().click({ timeout: 5000 });
     await page.waitForTimeout(700);
+  } }),
+  // #97: routines on HM-BOT-04 and HM-BOT-03: the line said back, a run history, words read back, and words with no schedule.
+  core({ id: "HM-BOT-04", name: "HM-BOT-04 Routines (the line said back, Active, Test, a pause)", route: "bot-settings", params: { bot: "b1" }, file: "bot-routines", act: toRoutines }),
+  core({ id: "HM-BOT-04", name: "HM-BOT-04 A routine's recent runs (a failure says why, tests marked)", route: "bot-settings", params: { bot: "b1" }, file: "bot-routine-runs", act: async (page) => {
+    await toRoutines(page);
+    await page.getByRole("button", { name: /^(Últimas ejecuciones|Recent runs)$/ }).nth(1).click({ timeout: 5000 });
+    await page.waitForTimeout(800);
+  } }),
+  core({ id: "HM-BOT-04", name: "HM-BOT-04 A routine typed, read back before it is saved", route: "bot-settings", params: { bot: "b1" }, file: "bot-routine-preview", act: typeRoutine({ "es-419": "Revisa el envío gratis de lunes a viernes a las 9", en: "Check free shipping weekdays at 9" }) }),
+  core({ id: "HM-BOT-04", name: "HM-BOT-04 A routine that couldn't be read", route: "bot-settings", params: { bot: "b1" }, file: "bot-routine-cant-parse", act: typeRoutine({ "es-419": "Revisa los precios de vez en cuando", en: "Check the prices now and then" }) }),
+  core({ id: "HM-BOT-03", name: "HM-BOT-03 Routines before Create", route: "bot-new", params: { offer: "o1" }, file: "bot-new-routines", act: async (page) => {
+    await typeRoutine({ "es-419": "Cada mañana revisa las ofertas nuevas", en: "Every morning check the new deals" })(page);
+    await page.getByRole("button", { name: /^(Guardar rutina|Save routine)$/ }).first().click({ timeout: 5000 });
+    await page.waitForTimeout(500);
+    await typeRoutine({ "es-419": "Los viernes junta los cupones", en: "On Fridays gather the coupons" })(page);
   } }),
   core({ id: "HM-CHAT-01", name: "HM-CHAT-01 A bot proposal card", route: "chat", variant: "proposal", params: (lang) => ({ bot: "hermit", say: lang === "en" ? "Make me a bot that compares prices" : "Créame un bot que compare precios" }), wait: 1800, file: "bot-proposal-card" }),
   other({ id: "HM-CHAT-01", name: "HM-CHAT-01 A bot proposal card, drafted after reading outside text (only Review)", route: "chat", variant: "proposal-tainted", params: (lang) => ({ bot: "hermit", say: lang === "en" ? "Set up a bot for that page" : "Arma un bot para esa página" }), wait: 1800, file: "bot-proposal-card-tainted" }),

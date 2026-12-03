@@ -1,6 +1,6 @@
 import { cacheKeyFor, type BotPorts, type BotProposalView, type HermitBotsApi, type RunPriority } from "./bot-api.ts";
 import {
-  argsHash, calendarChoice, createBotsStore, createEventLog, createHostCounter, createMemory, createMessageStore, createReminders, createSessions, createVaultStore, describeNowForModel, loginIndex, migrate,
+  argsHash, calendarChoice, createBotsStore, createEventLog, createRoutinesStore, createHostCounter, createMemory, createMessageStore, createReminders, createSessions, createVaultStore, describeNowForModel, loginIndex, migrate,
   ReminderError, searchProvider, skillId, type SkillId,
   type ApprovalKeyPort, type OneTimeCodePort, type ApprovalOutcome, type ApprovalPort, type CalendarChoice, type CalendarPort, type ContactsPort, type HostCount, type MailRenderContext, type Memory, type MessageStore,
   type IntentLauncherPort, type NotifierPort, type Outcome, type Reminder, type ReplySenderPort, type SearchProvider, type SignerPort, type SqlPort, type StopSignal,
@@ -495,6 +495,10 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
     ...(ports.bots ? { confirm: (prompt: string) => ports.bots!.confirm(prompt) } : {}),
     ...(ports.copy ? { say: (key: string) => ports.copy!(ports.language(), key) } : {}),
     proposals,
+    // #97: a bot's routines, and the alone turn their Test runs.
+    routines: createRoutinesStore(sql, { now: ports.now, timeZone: ports.timeZone }),
+    runAlone: (botId, input) => api.runAlone(botId, input),
+    timeZone: ports.timeZone,
     newId: ports.newId,
     now: ports.now,
   });

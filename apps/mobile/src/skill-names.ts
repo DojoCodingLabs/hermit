@@ -14,7 +14,7 @@ export const SKILL_NAME_KEYS: Readonly<Record<string, string>> = {
     "recall", "remember", "remind", "reminder_cancel", "reminders_list", "reply_message", "search_web", "set_alarm",
     "share", "web_code", "web_pay", "web_read", "web_repair", "web_signin", "web_step", "web_submit", "web_task",
     // Rows that are the user's own act, not a skill call.
-    "connector", "profile", "spending", "vault", "wallet", "unknown",
+    "connector", "profile", "routine", "spending", "vault", "wallet", "unknown",
   ]),
   // Night shift rows (SL-24): the job's own name.
   "night": "HM-NIGHT-01.title",

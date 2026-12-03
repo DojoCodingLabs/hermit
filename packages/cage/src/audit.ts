@@ -46,7 +46,12 @@ export type AuditEvent =
    */
   | "bot"
   /** BOT-W2 (PDR-030): A2A task lifecycle change (`task` holds the task id and `reason` the code, never content). */
-  | "a2a";
+  | "a2a"
+  /**
+   * BOT-W2 (#79, #97): the user added, changed, turned on or off, removed or tested a routine. `routine` holds its id,
+   * `bot` its bot, `reason` the action code ("routine.added", "routine.tested"); never the words.
+   */
+  | "routine";
 
 /** Metadata only: never message bodies or raw arguments, only their hash. */
 export interface AuditEntry {
@@ -77,6 +82,8 @@ export interface AuditEntry {
   bot?: string;
   /** BOT-W2 (PDR-030, migration 18): the A2A task id when an entry belongs to a bot handoff. */
   task?: string;
+  /** BOT-W2 (#79, migration 19): the routine an entry belongs to. */
+  routine?: string;
   /** The previous entry's hash; on a log_cleared genesis, the head hash of the chain it replaced. */
   prevHash: string;
   hash: string;
@@ -104,6 +111,7 @@ function entryHash(e: Omit<AuditEntry, "hash" | "sig">): string {
   // Multi-bot: the same rule again, so entries from before bots verify as they did and the bot can't be changed.
   if (e.bot !== undefined) tuple.push({ bot: e.bot });
   if (e.task !== undefined) tuple.push({ task: e.task });
+  if (e.routine !== undefined) tuple.push({ routine: e.routine });
   return sha256Hex(e.prevHash + canonicalJson(tuple));
 }
 

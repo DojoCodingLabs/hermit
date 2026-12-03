@@ -22,6 +22,7 @@ type Row = {
   approval_sig?: string | null;
   bot_id?: string | null;
   task_id?: string | null;
+  routine_id?: string | null;
   prev_hash: string; hash: string; sig: string;
 };
 
@@ -37,14 +38,15 @@ const fromRow = (r: Row): AuditEntry => {
   if (r.approval_sig !== null && r.approval_sig !== undefined) e.approvalSig = r.approval_sig;
   if (r.bot_id !== null && r.bot_id !== undefined) e.bot = r.bot_id;
   if (r.task_id !== null && r.task_id !== undefined) e.task = r.task_id;
+  if (r.routine_id !== null && r.routine_id !== undefined) e.routine = r.routine_id;
   return e;
 };
 
 const INSERT =
-  "INSERT INTO audit (seq, ts, session_id, event, skill, args_hash, decision, outcome, cleared_count, reason, payload_hash, approval_sig, bot_id, task_id, prev_hash, hash, sig) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+  "INSERT INTO audit (seq, ts, session_id, event, skill, args_hash, decision, outcome, cleared_count, reason, payload_hash, approval_sig, bot_id, task_id, routine_id, prev_hash, hash, sig) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
 const values = (e: AuditEntry) => [
   e.seq, e.ts, e.sessionId, e.event, e.skill ?? null, e.argsHash ?? null, e.decision ?? null, e.outcome ?? null, e.clearedCount ?? null, e.reason ?? null,
-  e.payloadHash ?? null, e.approvalSig ?? null, e.bot ?? null, e.task ?? null, e.prevHash, e.hash, e.sig,
+  e.payloadHash ?? null, e.approvalSig ?? null, e.bot ?? null, e.task ?? null, e.routine ?? null, e.prevHash, e.hash, e.sig,
 ];
 
 /** The signed audit chain, persisted in SQLite (op-sqlite on the phone, node:sqlite in tests). */
@@ -63,6 +65,7 @@ export function createAuditLog(sql: SqlPort, signer: SignerPort): AuditLog {
       if (!cols.some((c) => c.name === "approval_sig")) await sql.exec("ALTER TABLE audit ADD COLUMN approval_sig TEXT");
       if (!cols.some((c) => c.name === "bot_id")) await sql.exec("ALTER TABLE audit ADD COLUMN bot_id TEXT");
       if (!cols.some((c) => c.name === "task_id")) await sql.exec("ALTER TABLE audit ADD COLUMN task_id TEXT");
+      if (!cols.some((c) => c.name === "routine_id")) await sql.exec("ALTER TABLE audit ADD COLUMN routine_id TEXT");
     },
     async append(input) {
       return sql.transaction(async (tx) => {

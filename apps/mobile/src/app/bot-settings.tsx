@@ -1,17 +1,21 @@
-// HM-BOT-04: one bot's settings (/bot-settings?bot=<id>): its role, look, permissions in plain words, sources, mode and
-// notes (its own and the ones every bot shares), then notifications, pin, hide, duplicate, reset and delete. Hermit's
+// HM-BOT-04: one bot's settings (/bot-settings?bot=<id>): its role, look, permissions in plain words, sources, mode,
+// routines (each with the line said back, its Active switch, Test and its runs) and notes (its own and the ones every
+// bot shares), then notifications, pin, hide, duplicate, reset and delete. Hermit's
 // own are shorter: it holds everything this phone allows, and it is never duplicated, hidden or deleted. A change the
 // runtime refuses says why in code's words (HM-BOT-04.refused.*); the fingerprint is asked by the runtime when a
 // permission or a mode needs it, and the Save button says so beforehand.
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { AccessibilityInfo, View } from "react-native";
-import { HERMIT_BOT_ID, type Bot, type MemoryCursor, type Note as Fact, type PermissionMode } from "@hermit/core";
+import { HERMIT_BOT_ID, MAX_ROUTINES_PER_BOT, type Bot, type MemoryCursor, type Note as Fact, type PermissionMode, type RoutineRun } from "@hermit/core";
+import type { RoutineRefusal, RoutineView } from "@hermit/runtime";
 import { capBotName, formNeedsFingerprint, formPatch, formProblems, fromBot, noteActions, settingsResult, type BotForm } from "../bot-form-view";
 import { forgetBotCaches } from "../adapters";
 import { BotAvatar } from "../components/BotAvatar";
 import { ConfirmSheet, ConnectorsList, GroupsList, LookPicker, Refusal, modeLine, useSourceChoices } from "../components/BotFormParts";
 import { ModeSheet } from "../components/ModeSheet";
+import { RoutineComposer, RoutineRow, RunsSheet } from "../components/RoutineParts";
+import { routineRefusalKey } from "../routine-view";
 import { Btn, Chip, Failed, Footer, Group, Input, Label, Loading, Note, Notice, Page, Row, T } from "../components/kit";
 import { useHermit } from "../hermit-context";
 import { quoted, when } from "../format";
@@ -20,7 +24,7 @@ import { s } from "../theme";
 import { usePalette } from "../use-palette";
 
 type Screen = { kind: "loading" } | { kind: "error" } | { kind: "gone" } | { kind: "ready"; bot: Bot; base: BotForm; form: BotForm };
-type Confirm = { kind: "reset" } | { kind: "delete" } | { kind: "note"; id: number };
+type Confirm = { kind: "reset" } | { kind: "delete" } | { kind: "note"; id: number } | { kind: "routine"; id: string };
 
 export default function BotSettings() {
   const p = usePalette();
@@ -41,6 +45,11 @@ export default function BotSettings() {
   const [refused, setRefused] = useState<string>();
   const [flash, setFlash] = useState<"saved" | "reset">();
   const choices = useSourceChoices();
+  const [routines, setRoutines] = useState<RoutineView[]>([]);
+  const [routinesState, setRoutinesState] = useState<"loading" | "ok" | "failed">("loading");
+  const [routineRefused, setRoutineRefused] = useState<RoutineRefusal>();
+  const [testing, setTesting] = useState<string>();
+  const [runsOf, setRunsOf] = useState<{ routine: RoutineView; runs: RoutineRun[] }>();
 
   const load = useCallback(async () => {
     if (!hermit) return;
@@ -65,10 +74,20 @@ export default function BotSettings() {
       setNotesState("failed");
     }
   }, [hermit, botId]);
+  const loadRoutines = useCallback(async () => {
+    if (!hermit) return;
+    try {
+      setRoutines(await hermit.bots.routines(botId));
+      setRoutinesState("ok");
+    } catch {
+      setRoutinesState("failed");
+    }
+  }, [hermit, botId]);
   useEffect(() => {
     void load();
     void loadNotes();
-  }, [load, loadNotes]);
+    void loadRoutines();
+  }, [load, loadNotes, loadRoutines]);
   useEffect(() => {
     if (status.kind === "failed") setScreen({ kind: "error" });
   }, [status]);
@@ -160,7 +179,9 @@ export default function BotSettings() {
   const doConfirmed = () => {
     const c = confirm;
     if (!c) return;
-    if (c.kind === "note") {
+    if (c.kind === "routine") {
+      void routineChange(() => hermit!.bots.removeRoutine(c.id));
+    } else if (c.kind === "note") {
       void run(async () => ((await hermit!.bots.deleteNote(bot.id, c.id)) ? { kind: "done" as const } : { kind: "refused" as const, reason: "not_found" }), () => void loadNotes());
     } else if (c.kind === "reset") {
       // The same act as the chat menu's clear: the bot's chat goes on in the fresh session the reset made.
@@ -174,6 +195,43 @@ export default function BotSettings() {
       });
     }
     setConfirm(undefined);
+  };
+
+  /** A routine's change: a refusal says why under the section, then the list is read again. */
+  const routineChange = async (change: () => Promise<{ kind: "done" } | { kind: "refused"; reason: RoutineRefusal }>): Promise<boolean> => {
+    setBusy(true);
+    setRoutineRefused(undefined);
+    try {
+      const r = await change();
+      if (r.kind === "refused") setRoutineRefused(r.reason);
+      await loadRoutines();
+      return r.kind === "done";
+    } catch {
+      setRoutinesState("failed");
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const test = async (id: string) => {
+    setTesting(id);
+    setRoutineRefused(undefined);
+    try {
+      const r = await hermit!.bots.testRoutine(id);
+      if (r.kind === "refused") setRoutineRefused(r.reason);
+      await loadRoutines();
+    } catch {
+      setRoutinesState("failed");
+    } finally {
+      setTesting(undefined);
+    }
+  };
+  const openRuns = async (routine: RoutineView) => {
+    try {
+      setRunsOf({ routine, runs: await hermit!.bots.routineRuns(routine.id) });
+    } catch {
+      setRoutinesState("failed");
+    }
   };
 
   const noteRow = (n: Fact) => {
@@ -206,6 +264,7 @@ export default function BotSettings() {
   const confirmWords =
     confirm?.kind === "delete" ? { title: t("HM-BOT-04.deleteTitle", { name: bot.name }), body: t("HM-BOT-04.deleteBody"), confirm: t("HM-BOT-04.deleteConfirm") }
     : confirm?.kind === "reset" ? { title: t("HM-BOT-04.resetTitle"), body: t("HM-BOT-04.resetBody"), confirm: t("HM-BOT-04.reset") }
+    : confirm?.kind === "routine" ? { title: t("HM-BOT-04.routineRemove"), body: routines.find((r) => r.id === confirm.id)?.words ?? "", confirm: t("HM-BOT-04.routineRemove") }
     : { title: t("HM-MEM-02.deleteTitle"), body: t("HM-MEM-02.deleteBody"), confirm: t("HM-BOT-04.noteDelete") };
 
   return (
@@ -283,6 +342,45 @@ export default function BotSettings() {
         </View>
 
         <View>
+          <Label style={{ marginTop: s.sm }}>{t("HM-BOT-04.routines")}</Label>
+          <T v="small" color="soft" style={{ paddingHorizontal: s.lg, marginBottom: s.md }}>{t("HM-BOT-04.routinesHint")}</T>
+          {routinesState === "failed" ? (
+            <Failed text={t("HM-BOT-04.failed")} onRetry={() => void loadRoutines()} />
+          ) : routinesState === "loading" ? (
+            <Loading text={t("HM-BOT-04.loading")} />
+          ) : (
+            <View style={{ gap: s.lg }}>
+              {routines.length ? (
+                <Group>
+                  {routines.map((r) => (
+                    <RoutineRow
+                      key={r.id}
+                      routine={r}
+                      testing={testing === r.id}
+                      busy={busy || testing !== undefined}
+                      onActive={(next) => void routineChange(() => hermit!.bots.setRoutineActive(r.id, next))}
+                      onTest={() => void test(r.id)}
+                      onRuns={() => void openRuns(r)}
+                      onRemove={() => setConfirm({ kind: "routine", id: r.id })}
+                    />
+                  ))}
+                </Group>
+              ) : (
+                <T v="small" color="soft" style={{ paddingHorizontal: s.lg }}>{t("HM-BOT-04.routinesEmpty")}</T>
+              )}
+              {routineRefused ? <Notice text={t(routineRefusalKey(routineRefused))} tone="bad" /> : null}
+              <Label style={{ marginTop: 0 }}>{t("HM-BOT-04.routineAdd")}</Label>
+              <RoutineComposer
+                preview={(words) => hermit!.bots.previewRoutine(words)}
+                onSave={(words) => routineChange(() => hermit!.bots.addRoutine(bot.id, words))}
+                busy={busy}
+                full={routines.length >= MAX_ROUTINES_PER_BOT}
+              />
+            </View>
+          )}
+        </View>
+
+        <View>
           <Label style={{ marginTop: s.sm }}>{t("HM-BOT-04.notes")}</Label>
           <T v="small" color="soft" style={{ paddingHorizontal: s.lg, marginBottom: s.md }}>{t("HM-BOT-04.notesHint")}</T>
           {notesState === "failed" ? (
@@ -330,6 +428,7 @@ export default function BotSettings() {
       </View>
 
       <ModeSheet open={modeOpen} current={bot.mode} global={globalMode} allowInherit onConfirm={setMode} onClose={() => setModeOpen(false)} />
+      <RunsSheet visible={!!runsOf} words={runsOf?.routine.words ?? ""} runs={runsOf?.runs ?? []} onClose={() => setRunsOf(undefined)} />
       <ConfirmSheet visible={!!confirm} title={confirmWords.title} body={confirmWords.body} confirm={confirmWords.confirm} busy={busy} onConfirm={doConfirmed} onClose={() => setConfirm(undefined)} />
     </Page>
   );

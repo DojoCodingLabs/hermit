@@ -1,4 +1,4 @@
-import type { Bot, BotLook, BotSources, ChatSummary, MemoryCursor, MemoryPage, PermissionMode, SkillGroup } from "@hermit/core";
+import type { Bot, BotLook, BotSources, ChatSummary, MemoryCursor, MemoryPage, PermissionMode, Routine, RoutineRule, RoutineRun, SkillGroup } from "@hermit/core";
 
 /** Multi-bot contracts (wave 1): what the app calls on the runtime. `Hermit` itself extends HermitBotsApi. */
 
@@ -34,6 +34,18 @@ export type BotRefusal = (typeof BOT_REFUSALS)[number];
 export type BotChange = { kind: "done"; bot: Bot } | { kind: "refused"; reason: BotRefusal };
 export type BotReset = { kind: "done"; sessionId: string } | { kind: "refused"; reason: "busy" | "not_found" };
 
+/** Routines (#97): what HM-BOT-03 and HM-BOT-04 show of one. `lastRun` is the newest run that ended, a test included. */
+export interface RoutineView extends Routine { lastRun?: RoutineRun }
+export const ROUTINE_REFUSALS = ["not_found", "too_many_routines", "cant_parse", "busy"] as const;
+export type RoutineRefusal = (typeof ROUTINE_REFUSALS)[number];
+export type RoutineChange = { kind: "done"; routine: RoutineView } | { kind: "refused"; reason: RoutineRefusal };
+/** The words read back before they are saved: the rule and around when it would run next. */
+export type RoutinePreview = { kind: "ok"; rule: RoutineRule; nextAt: number } | { kind: "refused"; reason: "cant_parse" };
+/** Why a run failed, as codes the screens word (HM-BOT-04.routineReason.*). */
+export const ROUTINE_RUN_REASONS = ["budget", "stopped", "needs_user", "model_error", "repair_failed", "max_steps", "error"] as const;
+export type RoutineRunReason = (typeof ROUTINE_RUN_REASONS)[number];
+export type RoutineTest = { kind: "done"; run: RoutineRun } | { kind: "refused"; reason: "not_found" | "busy" };
+
 export interface HermitBots {
   roster(opts?: { query?: string }): Promise<Roster>;
   get(id: string): Promise<Bot | undefined>;
@@ -49,6 +61,19 @@ export interface HermitBots {
   notes(id: string, opts?: { query?: string; after?: MemoryCursor }): Promise<MemoryPage>;
   shareNote(id: string, noteId: number): Promise<boolean>;
   deleteNote(id: string, noteId: number): Promise<boolean>;
+  /** A bot's routines, oldest first. */
+  routines(botId: string): Promise<RoutineView[]>;
+  /** Reads the words in code, saving nothing. */
+  previewRoutine(words: string): RoutinePreview;
+  /** Words the user typed: they count as the user's own (spec 7). */
+  addRoutine(botId: string, words: string): Promise<RoutineChange>;
+  updateRoutine(id: string, words: string): Promise<RoutineChange>;
+  setRoutineActive(id: string, active: boolean): Promise<RoutineChange>;
+  removeRoutine(id: string): Promise<RoutineChange>;
+  /** Runs it once now, alone, as a wake would (#83 point 6); one test at a time. */
+  testRoutine(id: string): Promise<RoutineTest>;
+  /** Newest first, the latest 20. */
+  routineRuns(id: string): Promise<RoutineRun[]>;
 }
 
 export type ModeChange = "set" | "word_mismatch" | "fingerprint_declined" | "not_found";

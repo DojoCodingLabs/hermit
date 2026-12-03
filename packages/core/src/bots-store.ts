@@ -214,6 +214,8 @@ export function createBotsStore(sql: SqlPort, now: () => number = Date.now): Bot
           [id, id, id],
         );
         await tx.exec("DELETE FROM a2a_tasks WHERE sender_bot_id = ? OR receiver_bot_id = ?", [id, id]);
+        await tx.exec("DELETE FROM routine_runs WHERE bot_id = ?", [id]);
+        await tx.exec("DELETE FROM routines WHERE bot_id = ?", [id]);
         await tx.exec("DELETE FROM notes WHERE bot_id = ?", [id]);
         await tx.exec("DELETE FROM bot_grants WHERE bot_id = ?", [id]);
         await tx.exec("DELETE FROM bot_sources WHERE bot_id = ?", [id]);

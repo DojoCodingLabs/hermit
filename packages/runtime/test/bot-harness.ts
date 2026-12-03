@@ -47,6 +47,11 @@ export function copy(lang: "es-419" | "en", key: string, vars: Record<string, st
 }
 
 /** The skill ids a request's system prompt lists ("- <id>: ..."). */
+/** For a bots API built without Hermit: no routine's Test runs there. */
+export const unusedAlone = async (): Promise<never> => {
+  throw new Error("No alone turns here.");
+};
+
 export const menuIn = (req: EngineRequest): string[] => [...(req.messages[0]?.content ?? "").matchAll(/^- ([a-z_]+):/gm)].map((m) => m[1]!);
 
 /**

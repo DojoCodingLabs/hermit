@@ -1,8 +1,8 @@
 // Preview only: a Hermit that answers every screen with sample data, shaped like @hermit/runtime's `Hermit`. It has
 // no database, model or network. `scene.variant` picks a state where one screen has several (locked vault, empty list).
-import { DEFAULT_SPENDING_CAPS, HERMIT_BOT_ID, MAX_BOTS, MAX_BOT_NAME_CHARS, MAX_PINS, MAX_ROLE_CHARS, SKILL_GROUPS, normalizeSite, usdt, WALLET_NETWORK, type Bot, type Money, type PermissionMode } from "@hermit/core";
+import { DEFAULT_SPENDING_CAPS, HERMIT_BOT_ID, MAX_BOTS, MAX_BOT_NAME_CHARS, MAX_PINS, MAX_ROLE_CHARS, SKILL_GROUPS, nextRun, normalizeSite, parseRoutine, usdt, WALLET_NETWORK, type Bot, type Money, type PermissionMode, type RoutineRun } from "@hermit/core";
 import type { Recipe } from "@hermit/core";
-import { stepWords, typedWordOk, type BotChange, type BotProposalView, type BotRefusal, type NewBot, type RosterRow, type WebTaskState } from "@hermit/runtime";
+import { stepWords, typedWordOk, type BotChange, type BotProposalView, type BotRefusal, type NewBot, type RosterRow, type RoutineChange, type RoutinePreview, type RoutineView, type WebTaskState } from "@hermit/runtime";
 import { scene } from "../scene";
 import { fakeMailSend, fakeMailTurn, fakeSignIn } from "./mail";
 
@@ -475,6 +475,41 @@ const freshSession = (botId?: string) => {
   sessionOf.set(botId ?? HERMIT_BOT_ID, id);
   return Promise.resolve(id);
 };
+// Routines (#97): Precios has three, one whose last run failed and one paused by the idle rule. Times are made up.
+const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const routine = (id: string, botId: string, words: string, over: Partial<RoutineView> = {}): RoutineView => {
+  const parsed = parseRoutine(words);
+  const rule = parsed.ok ? parsed.rule : { kind: "every_minutes" as const, minutes: 60 };
+  return { id, botId, words, instruction: words, trust: "typed", rule, active: true, nextRunAt: nextRun(rule, now, { timeZone: zone, charging: false }), createdAt: now - 20 * day, ...over };
+};
+const fakeRun = (id: string, routineId: string, ago: number, over: Partial<RoutineRun> = {}): RoutineRun => ({
+  id, routineId, botId: "b1", state: "done", changed: false, modelMs: 4200, test: false, startedAt: now - ago, endedAt: now - ago + 40_000, ...over,
+});
+const routineRuns: Record<string, RoutineRun[]> = {
+  r1: [fakeRun("x1", "r1", 58 * min), fakeRun("x2", "r1", 2 * hour, { changed: true }), fakeRun("x3", "r1", 3 * hour, { test: true, changed: true })],
+  r2: [
+    fakeRun("y1", "r2", 7 * hour, { state: "failed", reason: "budget", modelMs: 90_000 }),
+    fakeRun("y2", "r2", 31 * hour, { changed: true }),
+    fakeRun("y3", "r2", 2 * day + hour, { test: true, state: "failed", reason: "needs_user" }),
+    fakeRun("y4", "r2", 3 * day + 2 * hour),
+  ],
+  r3: [],
+};
+const routinesOf: Record<string, RoutineView[]> = v === "empty" ? {} : {
+  b1: [
+    routine("r1", "b1", L("Revisa el precio de la cafetera italiana cada hora", "Check the moka pot's price every hour"), { lastRun: routineRuns.r1![0] }),
+    routine("r2", "b1", L("Todos los días a las 8 busca ofertas de café en mis tiendas", "Every day at 8 look for coffee deals in my stores"), { lastRun: routineRuns.r2![0] }),
+    routine("r3", "b1", L("Los fines de semana a las 10 junta los cupones nuevos", "On weekends at 10 gather the new coupons"), { active: false, pausedReason: "idle", nextRunAt: undefined }),
+  ],
+};
+let routineN = 3;
+const findRoutine = (id: string) => Object.values(routinesOf).flat().find((r) => r.id === id);
+const previewRoutine = (words: string): RoutinePreview => {
+  const parsed = parseRoutine(words);
+  return parsed.ok ? { kind: "ok", rule: parsed.rule, nextAt: nextRun(parsed.rule, now, { timeZone: zone, charging: false }) } : { kind: "refused", reason: "cant_parse" };
+};
+const routineDone = (r: RoutineView | undefined): RoutineChange => (r ? { kind: "done", routine: r } : { kind: "refused", reason: "not_found" });
+
 const botsApi = {
   roster: (opts?: { query?: string }) => {
     const q = queryOf(opts);
@@ -546,6 +581,39 @@ const botsApi = {
   notes: (botId: string) => Promise.resolve({ notes: v === "empty" ? [] : notesOf(botId) }),
   shareNote: ok(true),
   deleteNote: ok(true),
+  routines: (botId: string) => Promise.resolve([...(routinesOf[botId] ?? [])]),
+  previewRoutine,
+  addRoutine: (botId: string, words: string) => {
+    const p = previewRoutine(words);
+    if (p.kind === "refused") return Promise.resolve<RoutineChange>(p);
+    const made = routine(`r${++routineN}`, botId, words.trim());
+    (routinesOf[botId] ??= []).push(made);
+    return Promise.resolve<RoutineChange>({ kind: "done", routine: made });
+  },
+  updateRoutine: (id: string) => Promise.resolve(routineDone(findRoutine(id))),
+  setRoutineActive: (id: string, active: boolean) => {
+    const r = findRoutine(id);
+    if (r) {
+      r.active = active;
+      delete r.pausedReason;
+      r.nextRunAt = active ? nextRun(r.rule, now, { timeZone: zone, charging: false }) : undefined;
+    }
+    return Promise.resolve(routineDone(r));
+  },
+  removeRoutine: (id: string) => {
+    const r = findRoutine(id);
+    if (r) routinesOf[r.botId] = routinesOf[r.botId]!.filter((x) => x.id !== id);
+    return Promise.resolve(routineDone(r));
+  },
+  testRoutine: (id: string) => {
+    const r = findRoutine(id);
+    if (!r) return Promise.resolve({ kind: "refused" as const, reason: "not_found" as const });
+    const run = fakeRun(`t${++routineN}`, id, 0, { test: true, changed: true });
+    (routineRuns[id] ??= []).unshift(run);
+    r.lastRun = run;
+    return Promise.resolve({ kind: "done" as const, run });
+  },
+  routineRuns: (id: string) => Promise.resolve([...(routineRuns[id] ?? [])]),
 };
 const modesApi = {
   global: ok<PermissionMode>(globalMode),

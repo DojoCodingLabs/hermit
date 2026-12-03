@@ -1,21 +1,24 @@
 // HM-BOT-03: a new bot. Templates first (the roster's "＋"), or prefilled from Hermit's proposal (/bot-new?offer=<id>,
 // read through bots.proposal): a name, a look (a shell and a color), a role, permissions in plain words, sources and the
-// mode. Routines come later, from the bot's settings. The form is the review: Create from here is `reviewed: true`, and
-// a proposal drafted after Hermit read other people's text says so above every field. The fingerprint is asked by the
-// runtime when the grants or the mode need it; this screen only says so beforehand.
+// mode, and routines typed in the user's words, each read back before it is kept and saved with the bot. The form is
+// the review: Create from here is `reviewed: true`, and a proposal drafted after Hermit read other people's text says so
+// above every field. The fingerprint is asked by the runtime when the grants or the mode need it; this screen only says
+// so beforehand.
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import { View } from "react-native";
-import type { PermissionMode } from "@hermit/core";
+import { MAX_ROUTINES_PER_BOT, type PermissionMode } from "@hermit/core";
 import type { BotProposalView } from "@hermit/runtime";
 import { BOT_TEMPLATES, capBotName, fromProposal, fromTemplate, formNeedsFingerprint, formProblems, toNewBot, type BotForm, type BotTemplateId } from "../bot-form-view";
 import { BLANK_LOOK, TEMPLATE_LOOKS } from "../bot-templates";
 import { BotAvatar } from "../components/BotAvatar";
 import { ModeSheet } from "../components/ModeSheet";
 import { ConnectorsList, GroupsList, LookPicker, Refusal, modeLine, useSourceChoices } from "../components/BotFormParts";
+import { DraftRoutineRow, RoutineComposer } from "../components/RoutineParts";
+import { ruleLine } from "../routine-view";
 import { Btn, Card, Footer, Group, Input, Label, Loading, Note, Page, Row, T } from "../components/kit";
 import { useHermit } from "../hermit-context";
-import { t } from "../i18n";
+import { currentLocale, t } from "../i18n";
 import { s } from "../theme";
 import { usePalette } from "../use-palette";
 
@@ -38,6 +41,9 @@ export default function BotNew() {
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<string>();
   const choices = useSourceChoices();
+  /** Routines typed before Create: words code read, saved with the bot. */
+  const [drafts, setDrafts] = useState<Array<{ key: number; words: string; line: string }>>([]);
+  const [draftN, setDraftN] = useState(0);
 
   useEffect(() => {
     if (!hermit) return;
@@ -64,6 +70,8 @@ export default function BotNew() {
     try {
       const r = await hermit.bots.create(toNewBot(form), { reviewed: true, ...(typed ? { typed } : {}), ...(stage.offerId ? { offerId: stage.offerId } : {}) });
       if (r.kind === "refused") return setRefused(r.reason);
+      // The bot exists now: its routines are the user's typed words, each read already, so they save as shown.
+      for (const d of drafts) await hermit.bots.addRoutine(r.bot.id, d.words);
       router.replace({ pathname: "/chat", params: { bot: r.bot.id } });
     } catch {
       // A create that threw failed; it isn't passed off as a busy bot.
@@ -184,7 +192,32 @@ export default function BotNew() {
           </Group>
         </View>
 
-        <Note icon="info" text={t("HM-BOT-03.routinesLater")} />
+        <View>
+          <Label style={{ marginTop: s.sm }}>{t("HM-BOT-04.routines")}</Label>
+          <T v="small" color="soft" style={{ paddingHorizontal: s.lg, marginBottom: s.md }}>{t("HM-BOT-03.routinesHint")}</T>
+          <View style={{ gap: s.lg }}>
+            {drafts.length ? (
+              <Group>
+                {drafts.map((d) => (
+                  <DraftRoutineRow key={d.key} words={d.words} line={d.line} onRemove={() => setDrafts((all) => all.filter((x) => x.key !== d.key))} />
+                ))}
+              </Group>
+            ) : null}
+            {hermit ? (
+              <RoutineComposer
+                preview={(words) => hermit.bots.previewRoutine(words)}
+                onSave={(words) => {
+                  const read = hermit.bots.previewRoutine(words);
+                  if (read.kind !== "ok") return false;
+                  setDrafts((all) => [...all, { key: draftN, words: words.trim().replace(/\s+/g, " "), line: ruleLine(read, t, currentLocale()) }]);
+                  setDraftN((k) => k + 1);
+                  return true;
+                }}
+                full={drafts.length >= MAX_ROUTINES_PER_BOT}
+              />
+            ) : null}
+          </View>
+        </View>
       </View>
       {/* A new bot has no mode before: an own Don't ask takes the sheet and the word each time it is chosen (bots.create). */}
       <ModeSheet

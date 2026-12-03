@@ -6,13 +6,13 @@
  */
 import { describe, expect, test } from "vitest";
 import { nodeSql } from "@hermit/sql-node";
-import { createBotsStore, createMemory, createSessions, migrate, SHELL_COLORS, SHELL_SHAPES, SKILL_GROUPS, type SkillGroup } from "@hermit/core";
+import { createBotsStore, createMemory, createRoutinesStore, createSessions, migrate, SHELL_COLORS, SHELL_SHAPES, SKILL_GROUPS, type SkillGroup } from "@hermit/core";
 import { createAuditLog, ed25519Signer } from "@hermit/cage";
 import type { EngineRequest } from "@hermit/model";
 import type { BotProposalView } from "../src/bot-api.ts";
 import { createBotProposals, PROPOSAL_TTL_MS } from "../src/bot-proposals.ts";
 import { createBotsApi, type BotProposals } from "../src/bots.ts";
-import { asInput, copy, TRAVEL_ARGS, menuIn, NOW, propose, proposeAfterReadingMessages, setup } from "./bot-harness.ts";
+import { asInput, copy, TRAVEL_ARGS, menuIn, NOW, propose, proposeAfterReadingMessages, setup, unusedAlone } from "./bot-harness.ts";
 
 /** The choices a two-stage pick offered the model (connect.test.ts's reading of its grammar). */
 const choicesIn = (req: EngineRequest) => ((req.jsonSchema as { anyOf?: Array<{ properties: { choice: { const: string } } }> } | undefined)?.anyOf ?? []).map((b) => b.properties.choice.const);
@@ -41,6 +41,7 @@ async function onAClock(opts: { proposals?: BotProposals; confirm?: (pass: (ms: 
     audit, clear: async () => "s", busy: () => false,
     confirm: async () => (opts.confirm ? opts.confirm(pass) : true),
     proposals, newId: () => `n${++n}`, now: clock,
+    routines: createRoutinesStore(sql, { now: clock, timeZone: () => "UTC" }), runAlone: unusedAlone, timeZone: () => "UTC",
   });
   return {
     bots, store, proposals, pass,

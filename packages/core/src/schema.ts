@@ -284,6 +284,45 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX IF NOT EXISTS a2a_messages_by_task ON a2a_messages (task_id, created_at);
       ALTER TABLE audit ADD COLUMN task_id TEXT;`,
   },
+  {
+    // BOT-W2 (#79 slot 19, spec 6.2, 6.7 and 7): a bot's routines and their latest 20 runs. `trust` is where the words
+    // came from (typed by the user, confirmed by the user, or drafted after outside text, with `taint_kind`); `rule` is
+    // the parsed schedule as JSON, never the model's; `check_in_at` marks the idle check-in. The line said back is
+    // rendered by code from the rule (#83). `audit.routine_id` signs which routine an entry belongs to.
+    id: 19,
+    name: "routines",
+    slice: "BOT-W2",
+    sql: `
+      CREATE TABLE IF NOT EXISTS routines (
+        id TEXT PRIMARY KEY,
+        bot_id TEXT NOT NULL,
+        instruction TEXT NOT NULL,
+        trust TEXT NOT NULL CHECK (trust IN ('typed', 'confirmed', 'untrusted')),
+        taint_kind TEXT,
+        rule TEXT NOT NULL,
+        words TEXT NOT NULL,
+        active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+        paused_reason TEXT CHECK (paused_reason IS NULL OR paused_reason IN ('idle')),
+        check_in_at INTEGER,
+        last_run_at INTEGER,
+        next_run_at INTEGER,
+        created_at INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS routines_by_bot ON routines (bot_id, created_at);
+      CREATE INDEX IF NOT EXISTS routines_due ON routines (active, next_run_at);
+      CREATE TABLE IF NOT EXISTS routine_runs (
+        id TEXT PRIMARY KEY,
+        routine_id TEXT NOT NULL,
+        bot_id TEXT NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('running', 'done', 'failed')),
+        reason TEXT,
+        changed INTEGER NOT NULL DEFAULT 0 CHECK (changed IN (0, 1)),
+        model_ms INTEGER NOT NULL DEFAULT 0,
+        test INTEGER NOT NULL DEFAULT 0 CHECK (test IN (0, 1)),
+        started_at INTEGER NOT NULL,
+        ended_at INTEGER);
+      CREATE INDEX IF NOT EXISTS routine_runs_by_routine ON routine_runs (routine_id, started_at);
+      ALTER TABLE audit ADD COLUMN routine_id TEXT;`,
+  },
 ];
 
 /** Applies every migration not yet recorded, each in its own transaction. Returns the ids it applied. */

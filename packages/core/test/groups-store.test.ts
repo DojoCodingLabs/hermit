@@ -18,7 +18,7 @@ describe("migration 21 (bot_groups)", () => {
   test("a database at 20 applies 21: the groups' tables, sessions.group_id and chat_turns.bot_id", async () => {
     const sql = nodeSql();
     await migrate(sql, MIGRATIONS.filter((m) => m.id <= 20));
-    expect(await migrate(sql)).toEqual([21, 22]);
+    expect(await migrate(sql)).toEqual([21, 22, 23]);
     const cols = async (t: string) => (await sql.query<{ name: string }>(`PRAGMA table_info(${t})`)).map((c) => c.name);
     expect(await cols("bot_groups")).toEqual(["id", "name", "created_at"]);
     expect(await cols("bot_group_members")).toEqual(["group_id", "bot_id", "position"]);

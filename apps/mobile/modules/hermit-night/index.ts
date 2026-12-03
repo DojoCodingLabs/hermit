@@ -13,6 +13,10 @@ export interface NativeNightStatus {
   lastStartedAt: number | null;
   lastBlockedAt: number | null;
   lastFallbackAt: number | null;
+  /** #99: `hermit-bots-wake` is enqueued. */
+  botsScheduled: boolean;
+  /** #99: the latest bots' wake that booted JavaScript. */
+  lastBotsWakeAt: number | null;
 }
 
 declare class HermitNightNative extends NativeModule {
@@ -22,6 +26,11 @@ declare class HermitNightNative extends NativeModule {
   stopAll(): boolean;
   status(): NativeNightStatus;
   openBatterySettings(): boolean;
+  /** #99: enqueues `hermit-bots-wake` every `periodMinutes`, with no charging constraint (KEEP: its timing stays). */
+  scheduleBots(periodMinutes: number): void;
+  cancelBots(): void;
+  /** #99, SL-26: cancels `hermit-bots-wake` and deletes its native preferences. */
+  stopBots(): boolean;
 }
 
 /** Q69: the WorkManager wake and its foreground service. Android only; undefined in a build without it. */

@@ -28,6 +28,13 @@ export interface BotDays {
   takeHandoff(botId: string, opts?: { lift?: boolean }): Promise<boolean>;
   /** True once `botId` took HANDOFF_TURNS_PER_DAY handoff turns today. */
   outOfBudget(botId: string): Promise<boolean>;
+  /**
+   * #99: one step of a bots' wake for `botId` today: the wake, a routine turn when it ran a routine (never a handoff
+   * turn: those are counted by `takeHandoff`), and its model time, on battery or while charging (#81 point 9).
+   */
+  countWake(botId: string, step: { routine: boolean; modelMs: number; charging: boolean }): Promise<void>;
+  /** #99, spec 7: today's background model time on battery, across every bot. */
+  batteryModelMs(): Promise<number>;
 }
 
 export function createBotDays(sql: SqlPort, opts: { now: () => number; timeZone: () => string }): BotDays {
@@ -62,6 +69,23 @@ export function createBotDays(sql: SqlPort, opts: { now: () => number; timeZone:
     },
     async outOfBudget(botId) {
       return (await api.handoffTurns(botId)) >= HANDOFF_TURNS_PER_DAY;
+    },
+    async countWake(botId, step) {
+      const ms = Number.isFinite(step.modelMs) ? Math.max(0, Math.round(step.modelMs)) : 0;
+      const routine = step.routine ? 1 : 0;
+      const battery = step.charging ? 0 : ms;
+      const charging = step.charging ? ms : 0;
+      await sql.exec(
+        `INSERT INTO bot_days (bot_id, day, routine_turns, model_ms_battery, model_ms_charging, wakes) VALUES (?, ?, ?, ?, ?, 1)
+         ON CONFLICT(bot_id, day) DO UPDATE SET routine_turns = routine_turns + excluded.routine_turns,
+           model_ms_battery = model_ms_battery + excluded.model_ms_battery, model_ms_charging = model_ms_charging + excluded.model_ms_charging,
+           wakes = wakes + 1`,
+        [botId, today(), routine, battery, charging],
+      );
+    },
+    async batteryModelMs() {
+      const [row] = await sql.query<{ n: number | null }>("SELECT SUM(model_ms_battery) AS n FROM bot_days WHERE day = ?", [today()]);
+      return Number(row?.n ?? 0);
     },
   };
   return api;

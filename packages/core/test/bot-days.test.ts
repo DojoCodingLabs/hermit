@@ -97,6 +97,36 @@ describe("taking a slot is one step (#186 review)", () => {
   });
 });
 
+describe("wakes and model time (#99, spec 7, #81 points 1 and 9)", () => {
+  test("a wake's step counts per bot: the wake, a routine turn, and its model time on battery or while charging", async () => {
+    await days.countWake("b1", { routine: true, modelMs: 40_000, charging: false });
+    await days.countWake("b1", { routine: false, modelMs: 20_000, charging: true });
+    await days.countWake("b2", { routine: true, modelMs: 30_000.6, charging: false });
+    expect(await sql.query("SELECT bot_id, day, handoff_turns, routine_turns, model_ms_battery, model_ms_charging, wakes FROM bot_days ORDER BY bot_id")).toEqual([
+      { bot_id: "b1", day: "2026-11-11", handoff_turns: 0, routine_turns: 1, model_ms_battery: 40_000, model_ms_charging: 20_000, wakes: 2 },
+      { bot_id: "b2", day: "2026-11-11", handoff_turns: 0, routine_turns: 1, model_ms_battery: 30_001, model_ms_charging: 0, wakes: 1 },
+    ]);
+    // Routine turns never count toward the 24 handoff turns (#81 point 1).
+    expect(await days.handoffTurns("b1")).toBe(0);
+  });
+
+  test("today's battery model time is summed across every bot, and a new local day starts from zero", async () => {
+    expect(await days.batteryModelMs()).toBe(0);
+    await days.countWake("b1", { routine: true, modelMs: 40_000, charging: false });
+    await days.countWake("b2", { routine: true, modelMs: 30_000, charging: false });
+    await days.countWake("b2", { routine: true, modelMs: 99_000, charging: true });
+    expect(await days.batteryModelMs()).toBe(70_000);
+    clock = NOW + 7 * HOUR;
+    expect(await days.batteryModelMs()).toBe(0);
+  });
+
+  test("a negative or unreadable time counts as none", async () => {
+    await days.countWake("b1", { routine: true, modelMs: -5, charging: false });
+    await days.countWake("b1", { routine: true, modelMs: Number.NaN, charging: false });
+    expect(await days.batteryModelMs()).toBe(0);
+  });
+});
+
 describe("silence over noise (#81 point 6)", () => {
   test.each([
     "", "   ", ".", "…", "ok", "OK.", "Ok 👍", "👍", "sí", "no", "vale", "Listo!", "gracias", "¡Gracias!", "Entendido.", "De acuerdo",

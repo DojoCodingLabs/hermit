@@ -8,6 +8,7 @@ function fakePhone() {
   const state = {
     capturing: true,
     nightScheduled: true,
+    botsWakeScheduled: true,
     modelLoaded: true,
     scheduledReminders: 2,
     kvCaches: new Set(["auto-1", "hermit-v1-qwen"]),
@@ -45,6 +46,9 @@ function fakePhone() {
         break;
       case "stop_night_shift":
         state.nightScheduled = false;
+        break;
+      case "stop_bots_wake":
+        state.botsWakeScheduled = false;
         break;
       case "release_model":
         state.modelLoaded = false;
@@ -116,7 +120,7 @@ describe("erase plan (US-SET-03, HM-SET-03)", () => {
   test("deletes the database, every key, the KV caches, captured messages, scheduled reminders and the model file", () => {
     const plan = erasePlan();
     const kinds = plan.map((s) => s.kind);
-    for (const k of ["stop_capture", "stop_night_shift", "release_model", "cancel_notifications", "delete_kv_caches", "clear_tables", "delete_database", "delete_capture_queue", "delete_model_files"] as const) {
+    for (const k of ["stop_capture", "stop_night_shift", "stop_bots_wake", "release_model", "cancel_notifications", "delete_kv_caches", "clear_tables", "delete_database", "delete_capture_queue", "delete_model_files"] as const) {
       expect(kinds).toContain(k);
     }
     const secrets = plan.flatMap((s) => (s.kind === "delete_secret" ? [s.key] : []));
@@ -131,6 +135,11 @@ describe("erase plan (US-SET-03, HM-SET-03)", () => {
     // and before the model it may be using is released.
     expect(at("night_shift")).toBeLessThan(at("release_model"));
     expect(at("night_shift")).toBeLessThan(at("tables"));
+    // #99: the bots' wake (its schedule and a step in flight) stops too, before the model is released and the tables
+    // are cleared, so no routine run or handoff writes into a half-erased database.
+    expect(at("bots_wake")).toBeGreaterThan(at("stop_capture"));
+    expect(at("bots_wake")).toBeLessThan(at("release_model"));
+    expect(at("bots_wake")).toBeLessThan(at("tables"));
     expect(at("notifications")).toBeLessThan(at("tables"));
     expect(at("release_model")).toBeLessThan(at("kv_caches"));
     expect(at("release_model")).toBeLessThan(at("model_files"));
@@ -179,7 +188,7 @@ describe("runErase (resumable, idempotent)", () => {
     const progress: Array<[number, number]> = [];
     const result = await runErase(erasePlan(), phone.execute, phone.journalPort, { now: () => 1, onProgress: (done, total) => progress.push([done, total]) });
     expect(result).toEqual({ ok: true });
-    expect(phone.state).toMatchObject({ capturing: false, nightScheduled: false, modelLoaded: false, scheduledReminders: 0, database: false, captureQueue: false, walletKey: false });
+    expect(phone.state).toMatchObject({ capturing: false, nightScheduled: false, botsWakeScheduled: false, modelLoaded: false, scheduledReminders: 0, database: false, captureQueue: false, walletKey: false });
     expect(phone.state.kvCaches.size).toBe(0);
     expect(phone.state.modelFiles.size).toBe(0);
     expect(phone.state.secrets.size).toBe(0);
@@ -202,8 +211,8 @@ describe("runErase (resumable, idempotent)", () => {
     const phone = fakePhone();
     phone.failNextAt("database");
     const first = await runErase(erasePlan(), phone.execute, phone.journalPort, { now: () => 1 });
-    expect(first).toEqual({ ok: false, failedStep: "database", done: 6, total: erasePlan().length });
-    expect(phone.journal()?.done).toEqual(["stop_capture", "night_shift", "release_model", "notifications", "kv_caches", "tables"]);
+    expect(first).toEqual({ ok: false, failedStep: "database", done: 7, total: erasePlan().length });
+    expect(phone.journal()?.done).toEqual(["stop_capture", "night_shift", "bots_wake", "release_model", "notifications", "kv_caches", "tables"]);
     expect(phone.state.database).toBe(true);
     expect(phone.state.secrets.size).toBe(Object.keys(SECRET_KEYS).length);
 
@@ -214,7 +223,7 @@ describe("runErase (resumable, idempotent)", () => {
     // Finished steps are not run again; the resumed run starts its count where the first stopped.
     expect(phone.state.ran[0]).toBe("database");
     expect(phone.state.ran).not.toContain("stop_capture");
-    expect(resumed[0]).toEqual([6, erasePlan().length]);
+    expect(resumed[0]).toEqual([7, erasePlan().length]);
     expect(phone.state.secrets.size).toBe(0);
     expect(phone.journal()).toBeUndefined();
   });

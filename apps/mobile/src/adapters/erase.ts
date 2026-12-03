@@ -7,7 +7,7 @@ import { deleteCaptureQueue, stopCapture } from "./messages";
 import { deleteDatabase, encryptedSql } from "./op-sqlite";
 import { deleteSecret, existingPlainSecret } from "./secure";
 import { openDatabase, releaseModel } from "./index";
-import { beginNightErase, stopNightShiftForErase } from "./night";
+import { beginNightErase, stopBotsWakeForErase, stopNightShiftForErase } from "./night";
 import { destroyVaultKey } from "./vault";
 import { deleteAllCredentials } from "./credentials";
 import { destroyApprovalKey } from "./approval-key";
@@ -64,6 +64,9 @@ async function execute(step: EraseStep): Promise<void> {
       return stopCapture();
     case "stop_night_shift":
       return stopNightShiftForErase();
+    case "stop_bots_wake":
+      // #99: no bots' wake step starts; the one in flight ends first; the job and its preferences go.
+      return stopBotsWakeForErase();
     case "release_model":
       return releaseModel();
     case "cancel_notifications":

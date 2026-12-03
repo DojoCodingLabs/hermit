@@ -38,6 +38,11 @@ export type EraseStep =
    * settings deleted, and a pass already running is aborted before its next write (and waited for).
    */
   | { id: "night_shift"; kind: "stop_night_shift" }
+  /**
+   * #99: bots' wakes stop writing: the `hermit-bots-wake` job is cancelled and a step already running (a routine run or
+   * a handoff) is waited for, before the model is released and the tables are cleared.
+   */
+  | { id: "bots_wake"; kind: "stop_bots_wake" }
   /** The model is unloaded, so its files and caches are not in use. */
   | { id: "release_model"; kind: "release_model" }
   /** Reminders already handed to Android's alarm clock would otherwise still fire. */
@@ -90,7 +95,7 @@ export function schemaTables(migrations: readonly Migration[] = MIGRATIONS): str
 
 /**
  * The order is the safety argument:
- * 1. stop everything that writes (capture, the night shift, the model, scheduled reminders);
+ * 1. stop everything that writes (capture, the night shift, bots' wakes, the model, scheduled reminders);
  * 2. delete content (caches, rows, the database file, the capture queue, the model file);
  * 3. delete the keys last. The database key outlives the database file: if a resumed erase found the file
  *    without its key, it could neither read nor clear it, and a fresh key would not open it.
@@ -100,6 +105,7 @@ export function erasePlan(opts: { migrations?: readonly Migration[]; secrets?: r
   return [
     { id: "stop_capture", kind: "stop_capture" },
     { id: "night_shift", kind: "stop_night_shift" },
+    { id: "bots_wake", kind: "stop_bots_wake" },
     { id: "release_model", kind: "release_model" },
     { id: "notifications", kind: "cancel_notifications" },
     { id: "kv_caches", kind: "delete_kv_caches" },

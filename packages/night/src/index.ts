@@ -7,3 +7,4 @@ export * from "./act.ts";
 export * from "./views.ts";
 export * from "./wake.ts";
 export * from "./lock.ts";
+export * from "./bots-wake.ts";

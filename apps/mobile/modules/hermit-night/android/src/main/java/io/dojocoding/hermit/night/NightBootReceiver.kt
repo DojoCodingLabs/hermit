@@ -19,5 +19,11 @@ class NightBootReceiver : BroadcastReceiver() {
     } else {
       NightScheduler.cancel(context)
     }
+    // #99: bots' wakes, the same way.
+    if (prefs.getBoolean(NightScheduler.BOTS_SCHEDULED, false)) {
+      NightScheduler.enqueueBots(context, prefs.getInt(NightScheduler.BOTS_PERIOD, 15).toLong(), ExistingPeriodicWorkPolicy.KEEP)
+    } else {
+      NightScheduler.cancelBots(context)
+    }
   }
 }

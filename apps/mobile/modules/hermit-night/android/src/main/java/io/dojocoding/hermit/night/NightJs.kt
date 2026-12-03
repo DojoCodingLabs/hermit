@@ -22,15 +22,17 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 internal object NightJs {
   const val TASK = "HermitNightShift"
+  /** #99: bots' wakes, registered next to TASK. */
+  const val BOTS_TASK = "HermitBotsWake"
   /** The service's pass; the run lock in JavaScript expires on its own if the process dies first. */
   const val SERVICE_TIMEOUT_MS = 50L * 60_000L
   /** Inside a worker: WorkManager stops workers after ten minutes. */
   const val WORKER_TIMEOUT_MS = 9L * 60_000L
 
-  fun config(timeoutMs: Long): HeadlessJsTaskConfig = HeadlessJsTaskConfig(TASK, Arguments.createMap(), timeoutMs, true)
+  fun config(timeoutMs: Long, task: String = TASK): HeadlessJsTaskConfig = HeadlessJsTaskConfig(task, Arguments.createMap(), timeoutMs, true)
 
   /** Runs the task in this process and waits for it (the worker fallback). Must not be called on the main thread. */
-  fun runAndWait(context: Context, timeoutMs: Long): Boolean {
+  fun runAndWait(context: Context, timeoutMs: Long, task: String = TASK): Boolean {
     val app = context.applicationContext as? ReactApplication ?: return false
     val host = app.reactHost ?: return false
     val done = CountDownLatch(1)
@@ -47,7 +49,7 @@ internal object NightJs {
           done.countDown()
         }
       })
-      ours.set(tasks.startTask(config(timeoutMs - 30_000L)))
+      ours.set(tasks.startTask(config(timeoutMs - 30_000L, task)))
     }
 
     Handler(Looper.getMainLooper()).post {

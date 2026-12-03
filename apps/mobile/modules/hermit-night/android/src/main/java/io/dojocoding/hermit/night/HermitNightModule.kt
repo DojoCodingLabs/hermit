@@ -43,6 +43,30 @@ class HermitNightModule : Module() {
       NightScheduler.prefs(context).edit().clear().commit()
     }
 
+    /** #99: enqueues `hermit-bots-wake` (KEEP: an existing schedule keeps its timing). */
+    Function("scheduleBots") { periodMinutes: Int ->
+      NightScheduler.prefs(context).edit()
+        .putBoolean(NightScheduler.BOTS_SCHEDULED, true)
+        .putInt(NightScheduler.BOTS_PERIOD, periodMinutes)
+        .apply()
+      NightScheduler.enqueueBots(context, periodMinutes.toLong(), ExistingPeriodicWorkPolicy.KEEP)
+    }
+
+    Function("cancelBots") {
+      NightScheduler.prefs(context).edit().putBoolean(NightScheduler.BOTS_SCHEDULED, false).apply()
+      NightScheduler.cancelBots(context)
+    }
+
+    /** #99 with SL-26 (Delete everything): no bots' wake scheduled, and none of its preferences left behind. */
+    Function("stopBots") {
+      NightScheduler.cancelBots(context)
+      NightScheduler.prefs(context).edit()
+        .remove(NightScheduler.BOTS_SCHEDULED)
+        .remove(NightScheduler.BOTS_PERIOD)
+        .remove(NightScheduler.LAST_BOTS_WAKE)
+        .commit()
+    }
+
     Function("status") {
       val prefs = NightScheduler.prefs(context)
       val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -59,6 +83,8 @@ class HermitNightModule : Module() {
         "lastStartedAt" to time(NightScheduler.LAST_STARTED),
         "lastBlockedAt" to time(NightScheduler.LAST_BLOCKED),
         "lastFallbackAt" to time(NightScheduler.LAST_FALLBACK),
+        "botsScheduled" to prefs.getBoolean(NightScheduler.BOTS_SCHEDULED, false),
+        "lastBotsWakeAt" to time(NightScheduler.LAST_BOTS_WAKE),
       )
     }
 

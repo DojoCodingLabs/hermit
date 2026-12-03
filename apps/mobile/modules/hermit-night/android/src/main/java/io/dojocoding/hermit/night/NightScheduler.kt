@@ -28,6 +28,12 @@ internal object NightScheduler {
   const val LAST_BLOCKED = "last_blocked_at"
   const val LAST_FALLBACK = "last_fallback_at"
 
+  /** #99: bots' wakes, a second unique periodic job next to WORK. */
+  const val BOTS_WORK = "hermit-bots-wake"
+  const val BOTS_SCHEDULED = "bots_scheduled"
+  const val BOTS_PERIOD = "bots_period_minutes"
+  const val LAST_BOTS_WAKE = "last_bots_wake_at"
+
   fun prefs(context: Context): SharedPreferences = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
   fun mark(context: Context, key: String) {
@@ -46,6 +52,21 @@ internal object NightScheduler {
 
   fun cancel(context: Context) {
     WorkManager.getInstance(context.applicationContext).cancelUniqueWork(WORK)
+  }
+
+  /**
+   * #99: bots' wakes, with no charging constraint. The worker only boots the headless task; the battery and heat guards,
+   * how often a step may run and what runs are decided in JavaScript (botsWakePlan in @hermit/night).
+   */
+  fun enqueueBots(context: Context, periodMinutes: Long, policy: ExistingPeriodicWorkPolicy) {
+    val request = PeriodicWorkRequest.Builder(BotsWakeWorker::class.java, periodMinutes.coerceAtLeast(15L), TimeUnit.MINUTES)
+      .addTag(BOTS_WORK)
+      .build()
+    WorkManager.getInstance(context.applicationContext).enqueueUniquePeriodicWork(BOTS_WORK, policy, request)
+  }
+
+  fun cancelBots(context: Context) {
+    WorkManager.getInstance(context.applicationContext).cancelUniqueWork(BOTS_WORK)
   }
 
   /** Minutes since local midnight, in the phone's zone (the same zone the JavaScript side uses). */

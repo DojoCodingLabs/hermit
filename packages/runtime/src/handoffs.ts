@@ -171,6 +171,13 @@ export interface Handoffs {
   wake(): Promise<void>;
   /** #91: the user's Run in `botId`'s chat: its waiting tasks run now, past the budget, still alone under the mode. */
   run(botId: string): Promise<void>;
+  /**
+   * #99: the submitted tasks a bots' wake may run now, oldest first: the switch is on, their receiver has budget today,
+   * and none is being delivered already.
+   */
+  ready(): Promise<string[]>;
+  /** #99: one wake's step: delivers this task now and waits for it; undefined when it is being delivered already. */
+  step(taskId: string): Promise<HandoffDelivery | undefined>;
 }
 
 export function createHandoffs(deps: HandoffDeps): Handoffs {
@@ -352,6 +359,25 @@ export function createHandoffs(deps: HandoffDeps): Handoffs {
     async run(botId) {
       if (!(await deps.enabled())) return;
       for (const task of await submitted(botId)) schedule(task.id, { lift: true });
+    },
+
+    async ready() {
+      if (!(await deps.enabled())) return [];
+      const out: string[] = [];
+      for (const task of await submitted()) {
+        if (!queued.has(task.id) && !(await deps.days.outOfBudget(task.receiverBotId))) out.push(task.id);
+      }
+      return out;
+    },
+
+    async step(taskId) {
+      if (queued.has(taskId)) return undefined;
+      queued.add(taskId);
+      try {
+        return await deliver(taskId);
+      } finally {
+        queued.delete(taskId);
+      }
     },
   };
 

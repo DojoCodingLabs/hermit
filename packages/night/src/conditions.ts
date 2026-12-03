@@ -10,6 +10,11 @@ export interface DeviceState {
   thermalStatus: number;
   screenOn: boolean;
   network: "wifi" | "cellular" | "none";
+  /**
+   * #99: Android's battery saver (PowerManager.isPowerSaveMode). Bots' wakes pause while it is on; absent means it
+   * couldn't be read, which pauses them too. The night shift runs only while charging and doesn't read it.
+   */
+  powerSave?: boolean;
 }
 
 export type PauseReason = "hot" | "battery_low" | "not_charging" | "screen_on" | "no_wifi";
@@ -23,7 +28,7 @@ export const BATTERY_FLOOR_PERCENT = 30;
 export const THERMAL_PAUSE_STATUS = 2;
 
 /** What the app reports when it can't read the phone: every guard fails closed. */
-export const UNKNOWN_DEVICE: DeviceState = Object.freeze({ charging: false, batteryPercent: Number.NaN, thermalStatus: Number.NaN, screenOn: true, network: "none" as const });
+export const UNKNOWN_DEVICE: DeviceState = Object.freeze({ charging: false, batteryPercent: Number.NaN, thermalStatus: Number.NaN, screenOn: true, network: "none" as const, powerSave: true });
 
 /**
  * Every reason the night shift can't run now, most important first (heat). A reading that isn't a number

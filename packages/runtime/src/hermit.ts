@@ -35,6 +35,7 @@ import { createBotsApi, isModeSetting } from "./bots.ts";
 import { createBotProposals, createBotRuntime } from "./bot-proposals.ts";
 import { runAloneTurn, type AloneTurnInput, type AloneTurnLive, type AloneTurnResult } from "./alone-turns.ts";
 import { createHandoffs, type Handoffs } from "./handoffs.ts";
+import { createBotsWake, type BotsWake } from "./bots-wake.ts";
 import { cardView, reviewCard } from "./suggestion-cards.ts";
 import { postedResults, readResult } from "./result-cards.ts";
 import { createHandoffFolds } from "./handoff-folds.ts";
@@ -299,6 +300,11 @@ export interface Hermit extends HermitBotsApi {
    * the user's Run in that bot's chat).
    */
   handoffs: Pick<Handoffs, "idle" | "enabled" | "setEnabled" | "wake" | "run">;
+  /**
+   * #99 (spec 6.7 and 7): one pass of `hermit-bots-wake` (`run`), under the night shift's run lock, the battery and heat
+   * guards and the day's battery budget: at most one handoff or one routine. `wanted`: whether the native job is needed.
+   */
+  botsWake: BotsWake;
   /** The notification listener feeds this (live, or the native queue on start). */
   messages: MessageStore;
   activity(): Promise<{ rows: ActivityRowView[]; chain: ChainView }>;
@@ -405,6 +411,8 @@ export type SettingKey = "onboarding.done" | "locale.override" | "calendar.id" |
    * written only by `handoffs.setEnabled` (#91), which logs the change and cancels what waits (`settings.set` refuses it).
    */
   | "bots.messaging"
+  /** #99: when the latest bots' wake step started (epoch ms), written by `botsWake.run`. */
+  | "bots.wake.last"
   /** SL-37: the approval key's public part, pinned at enrollment (JSON). */
   | "approval.key"
   /** "1" once the user opted in to Dojo's relay on HM-CONN-05; absent means off (PDR-022, US-CONN-10). */
@@ -470,6 +478,9 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
   const briefings = createBriefings(sql);
   const nightLock = createNightLock(sql);
   const store = createBotsStore(sql, ports.now);
+  const routines = createRoutinesStore(sql, { now: ports.now, timeZone: ports.timeZone });
+  // #91, #99: each bot's day, by the local date in the phone's zone: handoff turns, wakes and model time.
+  const botDays = createBotDays(sql, { now: ports.now, timeZone: ports.timeZone });
   // Multi-bot (spec 6.6): one model, one line. Every call waits its turn at the priority of the work it belongs to: a
   // reader inside a turn at the turn's, the night's as a routine, a screen's own (connector drafts, a web task's reader
   // and repair) as the user's.
@@ -513,7 +524,7 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
     ...(ports.copy ? { say: (key: string) => ports.copy!(ports.language(), key) } : {}),
     proposals,
     // #97: a bot's routines, and the alone turn their Test runs.
-    routines: createRoutinesStore(sql, { now: ports.now, timeZone: ports.timeZone }),
+    routines,
     runAlone: (botId, input) => api.runAlone(botId, input),
     timeZone: ports.timeZone,
     newId: ports.newId,
@@ -667,7 +678,7 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
     enabled: messagingOn,
     writeEnabled: (on) => table.set("bots.messaging", on ? "1" : "0"),
     // #91: the daily budget, counted by the local date in the phone's zone.
-    days: createBotDays(sql, { now: ports.now, timeZone: ports.timeZone }),
+    days: botDays,
     audit,
     now: ports.now,
     newId: ports.newId,
@@ -682,6 +693,11 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
           },
         }
       : {}),
+  });
+  // #99: bots' wakes, one small step each, under the night's run lock.
+  const botsWake = createBotsWake({
+    sql, days: botDays, routines, handoffs, now: ports.now, newId: ports.newId,
+    runAlone: (botId, input) => api.runAlone(botId, input),
   });
   /**
    * Every built-in runtime, for one turn: its readers wait in the queue at `engine`'s priority, and its notes are `notes`
@@ -1679,6 +1695,7 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
       wake: () => handoffs.wake(),
       run: (botId) => handoffs.run(botId),
     },
+    botsWake,
     runAlone(botId, input, live = {}) {
       return runAloneTurn(
         {

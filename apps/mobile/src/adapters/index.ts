@@ -65,7 +65,7 @@ export const MISSING: Array<{ port: keyof HermitPorts; slice: string }> = [];
 /** Every port from its phone adapter. The model loads lazily, after onboarding downloaded and verified it. */
 export { devicePlan, floorFacts, nightConditions } from "./device";
 export { checkModelUpdate, modelUpdateState, onModelUpdate } from "./model-update";
-export { backgroundStatus, liveHermit, nightErasing, openBatterySettings, startNightScheduler, syncNightSchedule, wakeNightShift } from "./night";
+export { backgroundStatus, liveHermit, nightErasing, openBatterySettings, startNightScheduler, syncBotsWake, syncNightSchedule, wakeBots, wakeNightShift } from "./night";
 
 // EC-CHAT-01: the first turn after launch waits for the model to load; the chat says so.
 const modelLoading = new Set<(loading: boolean) => void>();

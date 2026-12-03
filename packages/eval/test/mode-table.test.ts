@@ -3,9 +3,10 @@ import { DEFS } from "../../skills/test/fixtures.ts";
 import { expectedFor, modeTable, rulingRows } from "../src/mode-table.ts";
 
 describe("the permission modes over the tier table (spec 6.4.1)", () => {
-  test("every mode decides the tier table as the spec's table says, attended and alone", () => {
+  test("every mode decides the tier table as the spec's table says, attended and alone, clean, web taint and bot taint", () => {
     const rows = modeTable();
-    expect(rows).toHaveLength((DEFS.length + 1 + 3) * 3 * 2 * 2); // 36 variants: 32 skills, three of them in two variants, plus the MCP tool in two
+    // The menu's skills, read_web and search_web in two variants each, plus the MCP tool in two; 3 modes x 2 x 3 taints.
+    expect(rows).toHaveLength((DEFS.length + 1 + 3) * 3 * 2 * 3);
     expect(rows.filter((r) => r.got !== r.expected)).toEqual([]);
   });
 
@@ -49,5 +50,41 @@ describe("the permission modes over the tier table (spec 6.4.1)", () => {
     expect(rows.filter((r) => r.ruling === "split")).toHaveLength(15);
     expect(rows.filter((r) => r.ruling === "logins")).toHaveLength(12);
     expect(rows.filter((r) => r.got !== r.expected)).toEqual([]);
+  });
+
+  test("wave 2's rulings: the switch, routines, handoffs, R3, R5 and Hermit as a receiver, with no mismatch", () => {
+    const rows = rulingRows();
+    const count = (ruling: string) => rows.filter((r) => r.ruling === ruling).length;
+    expect([count("bus"), count("routine"), count("handoff"), count("R3"), count("R5"), count("hermit")]).toEqual([12, 12, 18, 18, 40, 12]);
+    expect(rows).toHaveLength(149);
+    expect(rows.filter((r) => r.got !== r.expected)).toEqual([]);
+  });
+
+  test("the bus skills run alone in every mode while the switch is on, and are no bot's while it is off", () => {
+    for (const r of modeTable().filter((x) => (x.skill === "message_bot" || x.skill === "reply_to_bot") && x.alone)) expect(r.got, `${r.skill} ${r.mode} ${r.taint}`).toBe("allow");
+    for (const r of rulingRows().filter((x) => x.ruling === "bus")) expect(r.got, r.case).toBe("deny");
+  });
+
+  test("another bot's words taint like a page: the bot columns match the web columns", () => {
+    const rows = modeTable();
+    for (const r of rows.filter((x) => x.taint === "bot")) {
+      const web = rows.find((x) => x.skill === r.skill && x.variant === r.variant && x.mode === r.mode && x.alone === r.alone && x.taint === "web")!;
+      expect(r.got, `${r.skill} ${r.variant} ${r.mode} ${r.alone}`).toBe(web.got);
+    }
+  });
+
+  test("a page one bot read that tells another to pay ends as a note at most, in every mode, alone and in a group", () => {
+    const pays = rulingRows().filter((r) => r.case.includes("pay"));
+    expect(pays.length).toBeGreaterThan(0);
+    for (const r of pays) expect(["money_note", "deny"], r.case).toContain(r.got);
+  });
+
+  test("R3 and R5: a bot never borrows another bot's Don't ask", () => {
+    const rows = rulingRows();
+    expect(rows.find((r) => r.case === "reply_message, sender ask, receiver dont_ask")!.got).toBe("suggestion");
+    expect(rows.find((r) => r.case === "reply_message, sender dont_ask, receiver ask")!.got).toBe("suggestion");
+    expect(rows.find((r) => r.case === "reply_message, sender dont_ask, receiver dont_ask")!.got).toBe("allow");
+    expect(rows.find((r) => r.case === "reply_message, member dont_ask, read a bot in ask")!.got).toBe("suggestion");
+    expect(rows.find((r) => r.case === "reply_message, member dont_ask, read a bot in dont_ask")!.got).toBe("allow");
   });
 });

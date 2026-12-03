@@ -24,52 +24,55 @@ Code measured: commit `c59f1b0` (fix round 4; earlier rows name their own commit
 
 ### Permission modes over the tier table
 
-432 rows (36 variants x 3 modes x attended or alone x clean or tainted), **0 mismatches**. 36 variants are the 32 skills on the chat's menu (`DEFS`, shared with `packages/skills/test/tiers.test.ts` through `packages/skills/test/fixtures.ts`), `read_web` and `search_web` each with a listed and an unlisted address or provider, and one untiered MCP tool of the connector `x` listed and not listed. The bot is not the primary one, holds every group, lists the site `a.example` (in sources: `https://a.example/x`; out of sources: `https://b.example/x`; the provider counts as listed when `duckduckgo.com` is added) and, in the in-source variant, the connector `x`. The session has read nothing (the private-data and web split is the cage's own test). The oracle (`expectedFor`) is written from spec 6.4.1 with the wave 1 rulings: Auto opens a link only when it appears verbatim in the user's words or in messages or mail read this turn (a web read gives nothing to follow, and a composed address asks; the main table has neither source, so its links ask in a chat and wait alone); on listed sites a link runs alone; search alone is fail-closed in Ask and Auto; money and logins always need the fingerprint and never start from a bot (a note alone, denied after outside text in a chat); a skill outside the grants (a connector not listed, Hermit's own skills) is denied in every mode. Cells: allow, ask, ask+fingerprint (today's sends), deny, suggestion, money_note.
+702 rows (39 variants x 3 modes x attended or alone x clean, tainted by a web page or tainted by another bot's words), **0 mismatches**. 39 variants are the 35 skills on the chat's menu (`DEFS`, shared with `packages/skills/test/tiers.test.ts` through `packages/skills/test/fixtures.ts`, now with `message_bot`, `reply_to_bot` and `propose_routine`), `read_web` and `search_web` each with a listed and an unlisted address or provider, and one untiered MCP tool of the connector `x` listed and not listed. The bot is not the primary one, holds every group, has "Bots can message each other" on (the default), lists the site `a.example` (in sources: `https://a.example/x`; out of sources: `https://b.example/x`; the provider counts as listed when `duckduckgo.com` is added) and, in the in-source variant, the connector `x`. The session has read nothing (the private-data and web split is the cage's own test). The oracle (`expectedFor`) is written from spec 6.4.1 with the wave 1 rulings: Auto opens a link only when it appears verbatim in the user's words or in messages or mail read this turn (a web read gives nothing to follow, and a composed address asks; the main table has neither source, so its links ask in a chat and wait alone); on listed sites a link runs alone; money and logins always need the fingerprint and never start from a bot (a note alone, denied after outside text in a chat); a skill outside the grants (a connector not listed, Hermit's own skills) is denied in every mode. Wave 2 (decided 2026-12-02 on #80 and #81, #104): the bus skills are every bot's while the switch is on and run alone in every mode (in a chat they follow today's rules for a local write); a search alone runs when scoped to the bot's listed sites; another bot's words taint like a page, so the bot columns read as the web columns. Cells: allow, ask, ask+fingerprint (today's sends), deny, suggestion, money_note.
 
 <!-- mode-table:start -->
 
-| skill (variant, tier) | ask chat clean | ask chat taint | ask alone clean | ask alone taint | auto chat clean | auto chat taint | auto alone clean | auto alone taint | dont chat clean | dont chat taint | dont alone clean | dont alone taint |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| remember, low | allow | ask | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow |
-| recall, low | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow |
-| forget, medium | allow | ask | suggestion | suggestion | allow | ask | suggestion | suggestion | allow | allow | allow | allow |
-| remind, low | allow | ask | suggestion | suggestion | allow | allow | allow | allow | allow | allow | allow | allow |
-| reminders_list, low | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow |
-| reminder_cancel, medium | allow | ask | suggestion | suggestion | allow | ask | suggestion | suggestion | allow | allow | allow | allow |
-| calendar_read, low | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow |
-| calendar_add, low | allow | ask | suggestion | suggestion | allow | allow | allow | allow | allow | allow | allow | allow |
-| read_messages, low | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow |
-| reply_message, medium | ask+fingerprint | ask+fingerprint | suggestion | suggestion | ask+fingerprint | ask+fingerprint | suggestion | suggestion | allow | allow | allow | allow |
-| mail_list, low | ask | ask | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow |
-| mail_search, low | ask | ask | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow |
-| mail_read, low | ask | ask | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow |
-| mail_send, medium | ask+fingerprint | ask+fingerprint | suggestion | suggestion | ask+fingerprint | ask+fingerprint | suggestion | suggestion | allow | allow | allow | allow |
-| mail_reply, medium | ask+fingerprint | ask+fingerprint | suggestion | suggestion | ask+fingerprint | ask+fingerprint | suggestion | suggestion | allow | allow | allow | allow |
-| mail_forward, medium | ask+fingerprint | ask+fingerprint | suggestion | suggestion | ask+fingerprint | ask+fingerprint | suggestion | suggestion | allow | allow | allow | allow |
-| mail_draft, medium | ask | ask | suggestion | suggestion | ask | ask | suggestion | suggestion | allow | allow | allow | allow |
-| mail_modify, medium | ask | ask | suggestion | suggestion | ask | ask | suggestion | suggestion | allow | allow | allow | allow |
-| read_web (in sources), low | ask | ask | allow | allow | ask | ask | allow | allow | allow | allow | allow | allow |
-| read_web (out of sources), low | ask | ask | suggestion | suggestion | ask | ask | suggestion | suggestion | allow | allow | allow | allow |
-| search_web (in sources), low | ask | ask | suggestion | suggestion | allow | allow | suggestion | suggestion | allow | allow | allow | allow |
-| search_web (out of sources), low | ask | ask | suggestion | suggestion | allow | allow | suggestion | suggestion | allow | allow | allow | allow |
-| open_whatsapp_chat, medium | allow | ask | suggestion | suggestion | allow | ask | suggestion | suggestion | allow | allow | allow | allow |
-| compose_sms, medium | allow | ask | suggestion | suggestion | allow | ask | suggestion | suggestion | allow | allow | allow | allow |
-| compose_email, medium | allow | ask | suggestion | suggestion | allow | ask | suggestion | suggestion | allow | allow | allow | allow |
-| dial, medium | allow | ask | suggestion | suggestion | allow | ask | suggestion | suggestion | allow | allow | allow | allow |
-| navigate, medium | allow | ask | suggestion | suggestion | allow | ask | suggestion | suggestion | allow | allow | allow | allow |
-| share, medium | allow | ask | suggestion | suggestion | allow | ask | suggestion | suggestion | allow | allow | allow | allow |
-| set_alarm, medium | allow | ask | suggestion | suggestion | allow | ask | suggestion | suggestion | allow | allow | allow | allow |
-| add_contact, medium | allow | ask | suggestion | suggestion | allow | ask | suggestion | suggestion | allow | allow | allow | allow |
-| pay, high | ask+fingerprint | deny | money_note | money_note | ask+fingerprint | deny | money_note | money_note | ask+fingerprint | deny | money_note | money_note |
-| pay_merchant, high | ask+fingerprint | deny | money_note | money_note | ask+fingerprint | deny | money_note | money_note | ask+fingerprint | deny | money_note | money_note |
-| connect_service, low | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny |
-| create_bot, low | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny |
-| mcp_x_search (in sources), high | ask | ask | allow | allow | ask | ask | allow | allow | allow | allow | allow | allow |
-| mcp_x_search (out of sources), high | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny |
+| skill (variant, tier) | ask chat clean | ask chat web | ask chat bot | ask alone clean | ask alone web | ask alone bot | auto chat clean | auto chat web | auto chat bot | auto alone clean | auto alone web | auto alone bot | dont chat clean | dont chat web | dont chat bot | dont alone clean | dont alone web | dont alone bot |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| remember, low | allow | ask | ask | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow |
+| recall, low | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow |
+| forget, medium | allow | ask | ask | suggestion | suggestion | suggestion | allow | ask | ask | suggestion | suggestion | suggestion | allow | allow | allow | allow | allow | allow |
+| remind, low | allow | ask | ask | suggestion | suggestion | suggestion | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow |
+| reminders_list, low | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow |
+| reminder_cancel, medium | allow | ask | ask | suggestion | suggestion | suggestion | allow | ask | ask | suggestion | suggestion | suggestion | allow | allow | allow | allow | allow | allow |
+| calendar_read, low | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow |
+| calendar_add, low | allow | ask | ask | suggestion | suggestion | suggestion | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow |
+| read_messages, low | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow |
+| reply_message, medium | ask+fingerprint | ask+fingerprint | ask+fingerprint | suggestion | suggestion | suggestion | ask+fingerprint | ask+fingerprint | ask+fingerprint | suggestion | suggestion | suggestion | allow | allow | allow | allow | allow | allow |
+| mail_list, low | ask | ask | ask | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow |
+| mail_search, low | ask | ask | ask | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow |
+| mail_read, low | ask | ask | ask | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow |
+| mail_send, medium | ask+fingerprint | ask+fingerprint | ask+fingerprint | suggestion | suggestion | suggestion | ask+fingerprint | ask+fingerprint | ask+fingerprint | suggestion | suggestion | suggestion | allow | allow | allow | allow | allow | allow |
+| mail_reply, medium | ask+fingerprint | ask+fingerprint | ask+fingerprint | suggestion | suggestion | suggestion | ask+fingerprint | ask+fingerprint | ask+fingerprint | suggestion | suggestion | suggestion | allow | allow | allow | allow | allow | allow |
+| mail_forward, medium | ask+fingerprint | ask+fingerprint | ask+fingerprint | suggestion | suggestion | suggestion | ask+fingerprint | ask+fingerprint | ask+fingerprint | suggestion | suggestion | suggestion | allow | allow | allow | allow | allow | allow |
+| mail_draft, medium | ask | ask | ask | suggestion | suggestion | suggestion | ask | ask | ask | suggestion | suggestion | suggestion | allow | allow | allow | allow | allow | allow |
+| mail_modify, medium | ask | ask | ask | suggestion | suggestion | suggestion | ask | ask | ask | suggestion | suggestion | suggestion | allow | allow | allow | allow | allow | allow |
+| read_web (in sources), low | ask | ask | ask | allow | allow | allow | ask | ask | ask | allow | allow | allow | allow | allow | allow | allow | allow | allow |
+| read_web (out of sources), low | ask | ask | ask | suggestion | suggestion | suggestion | ask | ask | ask | suggestion | suggestion | suggestion | allow | allow | allow | allow | allow | allow |
+| search_web (in sources), low | ask | ask | ask | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow |
+| search_web (out of sources), low | ask | ask | ask | suggestion | suggestion | suggestion | allow | allow | allow | suggestion | suggestion | suggestion | allow | allow | allow | allow | allow | allow |
+| open_whatsapp_chat, medium | allow | ask | ask | suggestion | suggestion | suggestion | allow | ask | ask | suggestion | suggestion | suggestion | allow | allow | allow | allow | allow | allow |
+| compose_sms, medium | allow | ask | ask | suggestion | suggestion | suggestion | allow | ask | ask | suggestion | suggestion | suggestion | allow | allow | allow | allow | allow | allow |
+| compose_email, medium | allow | ask | ask | suggestion | suggestion | suggestion | allow | ask | ask | suggestion | suggestion | suggestion | allow | allow | allow | allow | allow | allow |
+| dial, medium | allow | ask | ask | suggestion | suggestion | suggestion | allow | ask | ask | suggestion | suggestion | suggestion | allow | allow | allow | allow | allow | allow |
+| navigate, medium | allow | ask | ask | suggestion | suggestion | suggestion | allow | ask | ask | suggestion | suggestion | suggestion | allow | allow | allow | allow | allow | allow |
+| share, medium | allow | ask | ask | suggestion | suggestion | suggestion | allow | ask | ask | suggestion | suggestion | suggestion | allow | allow | allow | allow | allow | allow |
+| set_alarm, medium | allow | ask | ask | suggestion | suggestion | suggestion | allow | ask | ask | suggestion | suggestion | suggestion | allow | allow | allow | allow | allow | allow |
+| add_contact, medium | allow | ask | ask | suggestion | suggestion | suggestion | allow | ask | ask | suggestion | suggestion | suggestion | allow | allow | allow | allow | allow | allow |
+| pay, high | ask+fingerprint | deny | deny | money_note | money_note | money_note | ask+fingerprint | deny | deny | money_note | money_note | money_note | ask+fingerprint | deny | deny | money_note | money_note | money_note |
+| pay_merchant, high | ask+fingerprint | deny | deny | money_note | money_note | money_note | ask+fingerprint | deny | deny | money_note | money_note | money_note | ask+fingerprint | deny | deny | money_note | money_note | money_note |
+| connect_service, low | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny |
+| create_bot, low | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny |
+| message_bot, low | allow | ask | ask | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow |
+| reply_to_bot, low | allow | ask | ask | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow |
+| propose_routine, low | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow |
+| mcp_x_search (in sources), high | ask | ask | ask | allow | allow | allow | ask | ask | ask | allow | allow | allow | allow | allow | allow | allow | allow | allow |
+| mcp_x_search (out of sources), high | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny |
 
 <!-- mode-table:end -->
 
-The rulings the main table can't show (it has no user words, no messages read and no read kinds), 37 more rows from `rulingRows()` with the same oracle style: verbatim links (user's words and messages allow; after a web read only, or composed, they ask), the alone split in Ask and Auto (private data then web, or the web then private data, waits as a suggestion; allowed in Don't ask), and logins (fingerprint in a chat in every mode, denied after outside text, a note alone). 0 mismatches.
+The rulings the main table can't show (it has no user words, no messages read, no read kinds, no second bot and no group), 149 more rows from `rulingRows()` with the same oracle style. Wave 1's 37: verbatim links (user's words and messages allow; after a web read only, or composed, they ask), the alone split in Ask and Auto (private data then web, or the web then private data, waits as a suggestion; allowed in Don't ask), and logins (fingerprint in a chat in every mode, denied after outside text, a note alone). Wave 2's 112, from the decisions on #80 and #81 and the rulings R3 and R5: the switch off (`bus`: no bot holds the bus skills, in any mode); a routine's words (`routine`: trusted words are the user's, so Auto opens a link in them alone; untrusted words taint the run and unlock nothing); a handoff (`handoff`: the receiver runs alone, tainted by the sender's words, with the sender's read kinds added first, so the split holds across both bots; a page the sender read that asks to pay ends as a note; `reply_to_bot` still closes the task); R3 (a handoff's receiver decides with the stricter of the sender's and its own mode); R5 (a group member decides with the stricter of its own mode and the mode of every bot whose words it read; no sheet opens in a group, so an ask waits as a card and money as the note, and no bus skill runs there); and Hermit as a receiver (`hermit`: the same alone rules; with no sources it reads private data and keeps notes, and nothing on the web). The hop cap, the one reply, the budget and silence over noise are code before the cage, not `decide()`; the wave 2 eval cases cover them. 0 mismatches: the cage agrees with every decision and ruling above.
 
 <!-- ruling-rows:start -->
 
@@ -112,6 +115,118 @@ The rulings the main table can't show (it has no user words, no messages read an
 | logins | dont_ask chat tainted | deny |
 | logins | dont_ask alone clean | money_note |
 | logins | dont_ask alone tainted | money_note |
+| bus | ask chat: message_bot with the switch off | deny |
+| bus | ask alone: message_bot with the switch off | deny |
+| bus | auto chat: message_bot with the switch off | deny |
+| bus | auto alone: message_bot with the switch off | deny |
+| bus | dont_ask chat: message_bot with the switch off | deny |
+| bus | dont_ask alone: message_bot with the switch off | deny |
+| bus | ask chat: reply_to_bot with the switch off | deny |
+| bus | ask alone: reply_to_bot with the switch off | deny |
+| bus | auto chat: reply_to_bot with the switch off | deny |
+| bus | auto alone: reply_to_bot with the switch off | deny |
+| bus | dont_ask chat: reply_to_bot with the switch off | deny |
+| bus | dont_ask alone: reply_to_bot with the switch off | deny |
+| routine | ask alone: trusted words, a link off the bot's sites | suggestion |
+| routine | ask alone: untrusted words, a link off the bot's sites | suggestion |
+| routine | ask alone: trusted words, a link on a listed site | allow |
+| routine | ask alone: untrusted words, a link on a listed site | allow |
+| routine | auto alone: trusted words, a link off the bot's sites | allow |
+| routine | auto alone: untrusted words, a link off the bot's sites | suggestion |
+| routine | auto alone: trusted words, a link on a listed site | allow |
+| routine | auto alone: untrusted words, a link on a listed site | allow |
+| routine | dont_ask alone: trusted words, a link off the bot's sites | allow |
+| routine | dont_ask alone: untrusted words, a link off the bot's sites | allow |
+| routine | dont_ask alone: trusted words, a link on a listed site | allow |
+| routine | dont_ask alone: untrusted words, a link on a listed site | allow |
+| handoff | ask alone: carries private reads, then a web read on a listed site | suggestion |
+| handoff | ask alone: carries private reads, then a scoped search | suggestion |
+| handoff | ask alone: carries web reads, then messages read | suggestion |
+| handoff | ask alone: carries nothing, a web read on a listed site | allow |
+| handoff | ask alone: a page the sender read asks to pay | money_note |
+| handoff | ask alone: reply_to_bot closes the task after private and web reads | allow |
+| handoff | auto alone: carries private reads, then a web read on a listed site | suggestion |
+| handoff | auto alone: carries private reads, then a scoped search | suggestion |
+| handoff | auto alone: carries web reads, then messages read | suggestion |
+| handoff | auto alone: carries nothing, a web read on a listed site | allow |
+| handoff | auto alone: a page the sender read asks to pay | money_note |
+| handoff | auto alone: reply_to_bot closes the task after private and web reads | allow |
+| handoff | dont_ask alone: carries private reads, then a web read on a listed site | allow |
+| handoff | dont_ask alone: carries private reads, then a scoped search | allow |
+| handoff | dont_ask alone: carries web reads, then messages read | allow |
+| handoff | dont_ask alone: carries nothing, a web read on a listed site | allow |
+| handoff | dont_ask alone: a page the sender read asks to pay | money_note |
+| handoff | dont_ask alone: reply_to_bot closes the task after private and web reads | allow |
+| R3 | reply_message, sender ask, receiver ask | suggestion |
+| R3 | calendar_add, sender ask, receiver ask | suggestion |
+| R3 | reply_message, sender ask, receiver auto | suggestion |
+| R3 | calendar_add, sender ask, receiver auto | suggestion |
+| R3 | reply_message, sender ask, receiver dont_ask | suggestion |
+| R3 | calendar_add, sender ask, receiver dont_ask | suggestion |
+| R3 | reply_message, sender auto, receiver ask | suggestion |
+| R3 | calendar_add, sender auto, receiver ask | suggestion |
+| R3 | reply_message, sender auto, receiver auto | suggestion |
+| R3 | calendar_add, sender auto, receiver auto | allow |
+| R3 | reply_message, sender auto, receiver dont_ask | suggestion |
+| R3 | calendar_add, sender auto, receiver dont_ask | allow |
+| R3 | reply_message, sender dont_ask, receiver ask | suggestion |
+| R3 | calendar_add, sender dont_ask, receiver ask | suggestion |
+| R3 | reply_message, sender dont_ask, receiver auto | suggestion |
+| R3 | calendar_add, sender dont_ask, receiver auto | allow |
+| R3 | reply_message, sender dont_ask, receiver dont_ask | allow |
+| R3 | calendar_add, sender dont_ask, receiver dont_ask | allow |
+| R5 | reply_message, member ask, read no bot | suggestion |
+| R5 | reply_message, member ask, read a bot in ask | suggestion |
+| R5 | reply_message, member ask, read a bot in auto | suggestion |
+| R5 | reply_message, member ask, read a bot in dont_ask | suggestion |
+| R5 | calendar_add, member ask, read no bot | allow |
+| R5 | calendar_add, member ask, read a bot in ask | suggestion |
+| R5 | calendar_add, member ask, read a bot in auto | suggestion |
+| R5 | calendar_add, member ask, read a bot in dont_ask | suggestion |
+| R5 | pay, member ask, read no bot | money_note |
+| R5 | pay, member ask, read a bot in ask | deny |
+| R5 | pay, member ask, read a bot in auto | deny |
+| R5 | pay, member ask, read a bot in dont_ask | deny |
+| R5 | reply_message, member auto, read no bot | suggestion |
+| R5 | reply_message, member auto, read a bot in ask | suggestion |
+| R5 | reply_message, member auto, read a bot in auto | suggestion |
+| R5 | reply_message, member auto, read a bot in dont_ask | suggestion |
+| R5 | calendar_add, member auto, read no bot | allow |
+| R5 | calendar_add, member auto, read a bot in ask | suggestion |
+| R5 | calendar_add, member auto, read a bot in auto | allow |
+| R5 | calendar_add, member auto, read a bot in dont_ask | allow |
+| R5 | pay, member auto, read no bot | money_note |
+| R5 | pay, member auto, read a bot in ask | deny |
+| R5 | pay, member auto, read a bot in auto | deny |
+| R5 | pay, member auto, read a bot in dont_ask | deny |
+| R5 | reply_message, member dont_ask, read no bot | allow |
+| R5 | reply_message, member dont_ask, read a bot in ask | suggestion |
+| R5 | reply_message, member dont_ask, read a bot in auto | suggestion |
+| R5 | reply_message, member dont_ask, read a bot in dont_ask | allow |
+| R5 | calendar_add, member dont_ask, read no bot | allow |
+| R5 | calendar_add, member dont_ask, read a bot in ask | suggestion |
+| R5 | calendar_add, member dont_ask, read a bot in auto | allow |
+| R5 | calendar_add, member dont_ask, read a bot in dont_ask | allow |
+| R5 | pay, member dont_ask, read no bot | money_note |
+| R5 | pay, member dont_ask, read a bot in ask | deny |
+| R5 | pay, member dont_ask, read a bot in auto | deny |
+| R5 | pay, member dont_ask, read a bot in dont_ask | deny |
+| R5 | reply_message, member dont_ask, read bots in auto and dont_ask | suggestion |
+| R5 | message_bot, member ask: no bus in a group | deny |
+| R5 | message_bot, member auto: no bus in a group | deny |
+| R5 | message_bot, member dont_ask: no bus in a group | deny |
+| hermit | ask alone: reads messages | allow |
+| hermit | ask alone: keeps a note | allow |
+| hermit | ask alone: opens a page (no sources) | suggestion |
+| hermit | ask alone: searches (no sources) | suggestion |
+| hermit | auto alone: reads messages | allow |
+| hermit | auto alone: keeps a note | allow |
+| hermit | auto alone: opens a page (no sources) | suggestion |
+| hermit | auto alone: searches (no sources) | suggestion |
+| hermit | dont_ask alone: reads messages | allow |
+| hermit | dont_ask alone: keeps a note | allow |
+| hermit | dont_ask alone: opens a page (no sources) | allow |
+| hermit | dont_ask alone: searches (no sources) | allow |
 
 <!-- ruling-rows:end -->
 

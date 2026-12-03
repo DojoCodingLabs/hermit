@@ -238,22 +238,31 @@ export function createHandoffs(deps: HandoffDeps): Handoffs {
         state.ended = "refused";
         return end({ ok: false, modelText: REFUSAL_MODEL_TEXT[why], reply: say(REFUSAL_KEYS[why], said, vars) });
       };
+      const task = turn.taskId !== undefined ? await deps.a2a.get(turn.taskId) : undefined;
+      // #91, #200: every refusal is a code in the signed log, by the id of the task the refused turn answers (none in a
+      // user's own turn), with the target bot's id when the name resolved to one; never the name the model wrote.
+      const logRefusal = (why: HandoffRefusal, to?: Bot) =>
+        deps.audit.append({ ts: deps.now(), sessionId: turn.botId, event: "a2a", reason: `a2a.refused.${why}`, ...(to ? { bot: to.id } : {}), ...(task ? { task: task.id } : {}) });
       const roster = await deps.roster();
       const from = roster.find((b) => b.id === turn.botId);
       const wanted = typeof args.bot === "string" ? args.bot : "";
       const to = nameKey(wanted) ? botNamed(roster, wanted) : undefined;
-      if (!from || !to) return refuse("unknown");
-      if (to.id === from.id) return refuse("self");
+      if (!from || !to) {
+        await logRefusal("unknown");
+        return refuse("unknown");
+      }
+      if (to.id === from.id) {
+        await logRefusal("self", to);
+        return refuse("self");
+      }
       const request = typeof args.request === "string" ? args.request.trim() : "";
       if (!request) return { ok: false, modelText: "The request is empty, so nothing was sent. Write what the bot should do." };
 
-      const task = turn.taskId !== undefined ? await deps.a2a.get(turn.taskId) : undefined;
       const contextId = task?.contextId ?? deps.newId();
       for (const check of checks) {
         const why = await check({ from, to, ...(task ? { task } : {}), contextId, a2a: deps.a2a, enabled: deps.enabled });
         if (!why) continue;
-        // #91: a code in the signed log, by the id of the task the refused turn answers (none in a user's own turn).
-        await deps.audit.append({ ts: deps.now(), sessionId: from.id, event: "a2a", reason: `a2a.refused.${why}`, bot: to.id, ...(task ? { task: task.id } : {}) });
+        await logRefusal(why, to);
         const vars = { name: from.name, count: String(MAX_A2A_HOPS) };
         // The hop cap's note goes to the coordinator, in Hermit's chat (#81 point 4).
         if (why === "hop_cap") await deps.post?.(HERMIT_BOT_ID, REFUSAL_KEYS.hop_cap, vars);

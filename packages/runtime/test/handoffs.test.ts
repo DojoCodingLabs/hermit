@@ -23,14 +23,18 @@ const busLine = (req: EngineRequest) => (req.messages[0]?.content ?? "").split("
 const a2aLog = async (w: World) => (await w.auditEntries()).filter((e) => e.event === "a2a");
 
 describe("code resolves the name before anything queues", () => {
-  test("a name that isn't a bot is refused in code's words, and nothing is written or queued", async () => {
+  test("a name that isn't a bot is refused in code's words, logged as a code, and no task is written or queued", async () => {
     const w = await setup([MSG("Pedro", "Busca trenes a Lisboa")]);
     const view = await w.hermit.send(await w.hermit.resumeSession(), "pídele a Pedro que busque trenes a Lisboa");
     expect(view).toMatchObject({ kind: "reply", text: say("HM-CHAT-01.bot.handoff.unknown") });
     expect(await taskRows(w)).toEqual([]);
     expect(await w.hermit.handoffs.idle()).toEqual([]);
     expect(w.held).not.toContain("handoff");
-    expect(await a2aLog(w)).toEqual([]);
+    // #200: a code, with no task in a user's own turn and never the name the model wrote.
+    const log = await a2aLog(w);
+    expect(log).toEqual([expect.objectContaining({ reason: "a2a.refused.unknown", sessionId: "hermit" })]);
+    expect(log[0]!.task).toBeUndefined();
+    expect(JSON.stringify(log)).not.toContain("Pedro");
   });
 
   test("the sender itself is refused in code's words, whatever the case of the name", async () => {
@@ -40,6 +44,7 @@ describe("code resolves the name before anything queues", () => {
     expect(await taskRows(w)).toEqual([]);
     expect(await w.hermit.handoffs.idle()).toEqual([]);
     expect(w.held).not.toContain("handoff");
+    expect(await a2aLog(w)).toEqual([expect.objectContaining({ reason: "a2a.refused.self", sessionId: "b1", bot: "b1" })]);
   });
 
   test("with the switch off, message_bot is on no menu", async () => {

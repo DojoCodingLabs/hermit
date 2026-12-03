@@ -46,6 +46,27 @@ describe("one reply per message", () => {
     ]);
   });
 
+  test("#200: a handed-off turn that messages itself is refused, logged by the task's id, and the task fails", async () => {
+    const w = await setup([MSG("Viajes", "Busca trenes"), MSG("Viajes", "ok")]);
+    await w.hermit.send(await w.hermit.resumeSession(), "pídele a Viajes que busque trenes");
+    const [d] = await w.hermit.handoffs.idle();
+    expect(d!.state).toBe("TASK_STATE_FAILED");
+    expect((await a2aLog(w)).filter((e) => e.reason?.startsWith("a2a.refused"))).toEqual([
+      expect.objectContaining({ reason: "a2a.refused.self", task: d!.taskId, sessionId: "b1", bot: "b1" }),
+    ]);
+  });
+
+  test("#200: a handed-off turn that names no bot is refused, logged by the task's id with no target and no name", async () => {
+    const w = await setup([MSG("Viajes", "Busca trenes"), MSG("Pedro", "Busca trenes")]);
+    await w.hermit.send(await w.hermit.resumeSession(), "pídele a Viajes que busque trenes");
+    const [d] = await w.hermit.handoffs.idle();
+    expect(d!.state).toBe("TASK_STATE_FAILED");
+    const refused = (await a2aLog(w)).filter((e) => e.reason?.startsWith("a2a.refused"));
+    expect(refused).toEqual([expect.objectContaining({ reason: "a2a.refused.unknown", task: d!.taskId, sessionId: "b1" })]);
+    expect(refused[0]!.bot).toBeUndefined();
+    expect(JSON.stringify(refused)).not.toContain("Pedro");
+  });
+
   test("two bots scripted to keep handing work to each other stop at the first answer back", async () => {
     const w = await setup([MSG("Recetas", "¿Qué cocino?"), MSG("Viajes", "¿Y tú qué opinas?"), MSG("Viajes", "¿Y tú?"), MSG("Viajes", "¿Y?")]);
     await w.hermit.send(await w.hermit.resumeSession("b1"), "pregúntale a Recetas qué cocino");

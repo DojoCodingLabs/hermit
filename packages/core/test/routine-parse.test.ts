@@ -146,6 +146,27 @@ describe("parseRoutine review fixes (#176)", () => {
   });
 });
 
+describe("a time or day inside the step stays in the step (#202)", () => {
+  test("the schedule is read from the schedule words, never from a time or day the step's action names", () => {
+    const cases: Array<[string, RoutineRule]> = [
+      ["every morning at 8, put the cheapest flight to Lima in my calendar for Friday at 10", { kind: "daily", hour: 8, minute: 0 }],
+      ["every morning at 7, put the cheapest flight to Lima in my calendar for Friday", { kind: "daily", hour: 7, minute: 0 }],
+      ["cada mañana a las 7, pon el vuelo más barato a Lima en mi calendario para el viernes a las 10", { kind: "daily", hour: 7, minute: 0 }],
+      ["cada lunes, a las 10 llama a Ana", { kind: "weekly", days: [1], hour: 8, minute: 0 }],
+      ["cada lunes a las 8 llama a Ana", { kind: "weekly", days: [1], hour: 8, minute: 0 }],
+      ["cada lunes recuérdame que a las 10 llame a Ana", { kind: "weekly", days: [1], hour: 8, minute: 0 }],
+      ["every Friday, book a table for Saturday at 9pm", { kind: "weekly", days: [5], hour: 8, minute: 0 }],
+      ["revisa los precios cada hora y anótalos en la nota de las 9", { kind: "every_minutes", minutes: 60 }],
+      // Schedule words after a comma still count when the whole clause is schedule.
+      ["cada lunes, a las 10", { kind: "weekly", days: [1], hour: 10, minute: 0 }],
+      ["a las 9 todos los días, revisa mi bandeja", { kind: "daily", hour: 9, minute: 0 }],
+    ];
+    for (const [words, expected] of cases) {
+      expect(parseRoutine(words, { now: NOW, timeZone: ZONE }), words).toEqual({ ok: true, rule: expected });
+    }
+  });
+});
+
 describe("nextRun floors and DST", () => {
   test("never schedules interval rules closer than 60m on battery or 15m while charging", () => {
     const fiveMin: RoutineRule = { kind: "every_minutes", minutes: 5 };

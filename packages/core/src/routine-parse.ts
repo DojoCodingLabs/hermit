@@ -201,6 +201,90 @@ function parseInterval(clean: string): ParseRoutineResult | undefined {
   return undefined;
 }
 
+/** A clock time as schedule words say it: "a las 7:30 de la noche", "at 10am", "6pm", "9:15". */
+const TIME_WORDS =
+  "(?:(?:a\\s+las?|at)\\s+\\d{1,2}(?::\\d{2})?(?:\\s*(?:a\\.?m\\.?|p\\.?m\\.?|de\\s+la\\s+(?:ma[ñn]ana|tarde|noche)|in\\s+the\\s+(?:morning|afternoon|evening)|at\\s+night))?" +
+  "|\\d{1,2}(?::\\d{2})?\\s*(?:a\\.?m\\.?|p\\.?m\\.?)|\\d{1,2}:\\d{2})";
+/** Words that say when inside a schedule, next to its recurring words: a time, noon, a part of the day, a window. */
+const WHEN_WORDS =
+  "(?:(?:from|between|de|desde|entre)\\s+(?:las?\\s+)?\\d{1,2}(?::\\d{2})?\\s*(?:a\\.?m\\.?|p\\.?m\\.?)?\\s+(?:to|and|until|till|a|y|hasta)\\s+(?:las?\\s+)?\\d{1,2}(?::\\d{2})?(?:\\s*(?:a\\.?m\\.?|p\\.?m\\.?))?" +
+  `|${TIME_WORDS}` +
+  "|al\\s+mediod[ií]a|mediod[ií]a|at\\s+noon|noon|a\\s+la\\s+medianoche|medianoche|at\\s+midnight|midnight" +
+  "|(?:por|en|de)\\s+la\\s+(?:ma[ñn]ana|tarde|noche)|in\\s+the\\s+(?:morning|afternoon|evening)|at\\s+night)";
+/** The recurring words a schedule starts from: an interval, a daily marker, weekdays, weekends or repeating days. */
+const RECURRING_RE = new RegExp(
+  "(?<![\\p{L}])(?:" +
+    [
+      "cada\\s+media\\s+hora|every\\s+half\\s+hour|cada\\s+hora|todas\\s+las\\s+horas|every\\s+hour|each\\s+hour|hourly|cada\\s+minuto|every\\s+minute",
+      `(?:cada|every)\\s+(?:0|\\d{1,4}|${Object.keys(WORD_NUMBERS).join("|")})\\s+(?:horas?|hours?|hrs?|minutos?|minutes?|mins?)`,
+      "todos\\s+los\\s+d[ií]as|cada\\s+d[ií]a|diariamente|every\\s+day|daily|cada\\s+ma[ñn]ana|todas\\s+las\\s+ma[ñn]anas|every\\s+morning",
+      "todas\\s+las\\s+tardes|cada\\s+tarde|every\\s+afternoon|todas\\s+las\\s+noches|cada\\s+noche|every\\s+(?:night|evening)",
+      "entre\\s+semana|(?:on\\s+|every\\s+)?weekdays?|(?:los\\s+)?fines?\\s+de\\s+semana|(?:on\\s+|every\\s+)?weekends?",
+      `(?:de|from)\\s+(?:${WEEKDAY_KEYS})\\s+(?:a|to)\\s+(?:${WEEKDAY_KEYS})`,
+      `(?:cada|todos?\\s+los|los)\\s+(?:${ES_DAY_KEYS})`,
+      `(?:${ES_DAY_KEYS})\\s*(?:,|y)\\s*(?:${ES_DAY_KEYS})`,
+      `(?:every|each)\\s+(?:${EN_DAY_KEYS})`,
+      `(?:${EN_DAY_PLURALS.join("|")})`,
+    ].join("|") +
+    ")(?![\\p{L}])",
+  "giu",
+);
+/** More schedule words right after a span: when words, or "y"/"and" (or a comma before a day) and a day or when words. */
+const MORE_AFTER_RE = new RegExp(
+  `^\\s*(?:(?:,\\s*)?(?:y|and)\\s+|,\\s*(?=(?:los\\s+|on\\s+)?(?:${WEEKDAY_KEYS})(?![\\p{L}])))?` +
+    `(?:${WHEN_WORDS}|(?<=(?:y|and|,)\\s*)(?:los\\s+|on\\s+)?(?:${WEEKDAY_KEYS}))(?![\\p{L}\\d])`,
+  "iu",
+);
+/** When words right before a span ("a las 9 todos los días"). */
+const MORE_BEFORE_RE = new RegExp(`(?<![\\p{L}\\d])(?:${WHEN_WORDS})\\s*$`, "iu");
+/** The end of a clause: what follows a comma is schedule only when the whole clause is. */
+const CLAUSE_END_RE = /^\s*(?:[,;.:!?]|$)/u;
+
+/** Grows a span of schedule words to the right, over when words that follow it directly. */
+function growRight(text: string, end: number): number {
+  for (;;) {
+    const m = text.slice(end).match(MORE_AFTER_RE);
+    if (!m) return end;
+    end += m[0].length;
+  }
+}
+
+/**
+ * #202: the words that say when, and only those. A schedule starts from recurring words ("cada lunes", "every morning",
+ * "cada hora") and takes the when words next to them, before or after, joined by "y" or "and". A time or a day the
+ * step's action names ("for Friday at 10", "a las 10 llama a Ana" after a comma) is left to the step. After a comma, a
+ * clause counts as schedule only when all of it is ("cada lunes, a las 10").
+ */
+function scheduleWords(clean: string): string {
+  const spans: Array<[number, number]> = [];
+  for (const m of clean.matchAll(RECURRING_RE)) {
+    let start = m.index ?? 0;
+    let end = growRight(clean, start + m[0].length);
+    // A whole clause of when words after a comma.
+    const comma = clean.slice(end).match(/^\s*,\s*/u);
+    if (comma) {
+      const after = growRight(clean, end + comma[0].length);
+      if (after > end + comma[0].length && CLAUSE_END_RE.test(clean.slice(after))) end = after;
+    }
+    for (;;) {
+      const before = clean.slice(0, start).match(MORE_BEFORE_RE);
+      if (!before || before[0].length === 0) break;
+      start -= before[0].length;
+      const joined = clean.slice(0, start).match(/(?:^|\s)(?:y|and)\s*$/iu);
+      if (joined) start -= joined[0].length;
+    }
+    spans.push([start, end]);
+  }
+  spans.sort((a, b) => a[0] - b[0]);
+  const merged: Array<[number, number]> = [];
+  for (const [a, b] of spans) {
+    const last = merged.at(-1);
+    if (last && a <= last[1] + 1) last[1] = Math.max(last[1], b);
+    else merged.push([a, b]);
+  }
+  return merged.map(([a, b]) => clean.slice(a, b).trim()).join(" ; ");
+}
+
 /**
  * Parses a plain-language Spanish (`es-419`, including voseo) or English routine schedule.
  * Out-of-scope schedules (dates in a year, biweekly/monthly, cron strings) return an explicit failure code.
@@ -213,21 +297,25 @@ export function parseRoutine(words: string, opts?: { now?: number; timeZone?: st
   if (CALENDAR_DATE_RE.test(clean)) return { ok: false, code: "out_of_scope_calendar_date" };
   if (MULTIWEEK_OR_MONTH_RE.test(clean)) return { ok: false, code: "out_of_scope_multiweek_or_month" };
 
-  const interval = parseInterval(clean);
+  // #202: only the schedule words say when; a time or a day the step names stays in the step.
+  const when = scheduleWords(clean);
+  if (!when) return { ok: false, code: "unrecognized_schedule" };
+
+  const interval = parseInterval(when);
   if (interval) {
     if (!interval.ok) return interval;
     // An interval rule has no days and no hours: "cada 2 horas los lunes" or "every hour from 9 to 5" is asked about.
-    if (parseWeekdays(clean) || TIME_WINDOW_RE.test(clean) || PART_OF_DAY_RE.test(clean) || parseClockTime(clean).kind !== "none") {
+    if (parseWeekdays(when) || TIME_WINDOW_RE.test(when) || PART_OF_DAY_RE.test(when) || parseClockTime(when).kind !== "none") {
       return { ok: false, code: "unsupported_combination" };
     }
     return interval;
   }
 
-  const timeOutcome = parseClockTime(clean);
+  const timeOutcome = parseClockTime(when);
   if (timeOutcome.kind === "multiple") return { ok: false, code: "unsupported_combination" };
   if (timeOutcome.kind === "invalid") return { ok: false, code: "bad_time" };
 
-  const days = parseWeekdays(clean);
+  const days = parseWeekdays(when);
   if (days) {
     const hour = timeOutcome.kind === "ok" ? timeOutcome.hour : DEFAULT_ROUTINE_HOUR;
     const minute = timeOutcome.kind === "ok" ? timeOutcome.minute : 0;
@@ -237,7 +325,7 @@ export function parseRoutine(words: string, opts?: { now?: number; timeZone?: st
   // Daily rules must carry an explicit recurring daily marker so a one-off "mañana a las 9" never matches.
   const dailyRe =
     /(?<![\p{L}])(?:todos\s+los\s+d[ií]as|cada\s+d[ií]a|diariamente|every\s+day|daily|cada\s+ma[ñn]ana|todas\s+las\s+ma[ñn]anas|every\s+morning|todas\s+las\s+tardes|cada\s+tarde|every\s+afternoon|todas\s+las\s+noches|cada\s+noche|every\s+(?:night|evening))(?![\p{L}])/iu;
-  if (dailyRe.test(clean)) {
+  if (dailyRe.test(when)) {
     const hour = timeOutcome.kind === "ok" ? timeOutcome.hour : DEFAULT_ROUTINE_HOUR;
     const minute = timeOutcome.kind === "ok" ? timeOutcome.minute : 0;
     return { ok: true, rule: { kind: "daily", hour, minute } };

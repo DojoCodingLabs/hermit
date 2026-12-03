@@ -1,5 +1,5 @@
 import type { Recipe } from "@hermit/core";
-import { createBotDef } from "../src/bots.ts";
+import { createBotDef, messageBotDef, replyToBotDef } from "../src/bots.ts";
 import { firstWinSkills, mailSkillDefs, mailWriteSkillDefs } from "../src/catalog.ts";
 import { connectSkill } from "../src/connect.ts";
 import { intentSkills } from "../src/intents.ts";
@@ -8,7 +8,7 @@ import { payDef } from "../src/pay.ts";
 import { webSkills } from "../src/web.ts";
 
 /** The chat menu's 32 built-in skills; saved recipes, MCP tools and connector operations join it per turn. */
-export const DEFS = [...firstWinSkills, ...mailSkillDefs, ...mailWriteSkillDefs, ...webSkills, ...intentSkills, payDef, payMerchantDef, connectSkill, createBotDef];
+export const DEFS = [...firstWinSkills, ...mailSkillDefs, ...mailWriteSkillDefs, ...webSkills, ...intentSkills, payDef, payMerchantDef, connectSkill, createBotDef, messageBotDef, replyToBotDef];
 
 /** A saved web task: booking a table, with a number, a choice and a free-text parameter, and one committing step. */
 export const SAMPLE_RECIPE: Recipe = {

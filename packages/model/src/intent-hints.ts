@@ -19,6 +19,12 @@ const phrase = (alternatives: string) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${alt
 export interface RouteClock {
   now: number;
   timeZone: string;
+  /**
+   * Multi-bot wave 2 (#90): the names of the bots this turn's sender can message, read by code from the roster. Bot names
+   * change, so whether "dile a Ana que..." hands work to a bot or replies to a person is decided from these, never from a
+   * fixed list.
+   */
+  bots?: readonly string[];
 }
 const read = (text: string, clock: RouteClock | undefined) => extractWhen(text, clock?.now ?? Date.now(), clock?.timeZone ?? "UTC");
 /** The local date after the clock's, "YYYY-MM-DD". */
@@ -129,6 +135,23 @@ const MAKE_BOT = {
   },
 };
 
+// Multi-bot wave 2 (#90): handing work to another bot by its name on the roster: "pídele a Viajes que...", "dile a Recetas
+// que busque...", "pregúntale a Noticias...", "ask Viajes to...", "have Noticias check...", "tell Recetas to...". A verb
+// that asks someone to do something, then a bot's whole name. First, so the request's own words (a reply, a payment, a
+// search) don't route to that skill instead; the receiver decides those alone, under its own rules. A name that isn't a
+// bot routes as before ("dile a Ana que..." stays a reply), and only once message_bot is offered.
+const ASK_BOT_ES = String.raw`p[ií]dele|ped[ií]le|dile|dec[ií]le|d[ií]gale|preg[uú]ntale|pregunt[aá]le|enc[aá]rgale|encarg[aá]le|av[ií]sale|escr[ií]bele|m[aá]ndale(?:\s+un\s+mensaje)?`;
+const ASK_BOT_EN = String.raw`ask|tell|have|get|message`;
+const escapeName = (name: string) => name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, String.raw`\s+`);
+const TO_BOT = {
+  test(text: string, ctx?: RouteClock): boolean {
+    const names = (ctx?.bots ?? []).map(escapeName).filter(Boolean);
+    if (!names.length) return false;
+    const name = `(?:${names.join("|")})`;
+    return new RegExp(String.raw`(?<![\p{L}\p{N}])(?:(?:${ASK_BOT_ES})\s+a\s+${name}|(?:${ASK_BOT_EN})\s+${name})(?![\p{L}\p{N}])`, "iu").test(text);
+  },
+};
+
 // SL-55 (US-CONN-04): a request to connect a service, at the start of the message. First, so a docs link in it is the
 // service to connect, not a page to read. Only once connect_service is offered.
 const CONNECT = imperative(String.raw`connect(?:\s+(?:me|hermit|us))?\s+(?:to|with)|hook\s+(?:me\s+|hermit\s+)?up\s+(?:to|with)|link\s+(?:me|hermit)\s+(?:to|with)|con[eé]ct(?:a|ate|ame|ar|arme)(?:\s+hermit)?\s+(?:a|al|con)|vincul(?:a|ate|ar)(?:\s+hermit)?\s+(?:a|al|con)|enlaz(?:a|ar)(?:\s+hermit)?\s+(?:a|al|con)`);
@@ -157,6 +180,7 @@ const PAY_PAGE = { test: (t: string) => !QUESTION.test(t) && ((PAY_PAGE_VERB.tes
 export const REPLY_COMMAND_WORDS = String.raw`dile a|dile que|d[ií]gale a|dec[ií]le|resp[oó]ndele|respondele|contesta(le)?|cont[eé]stale|contestale|av[ií]sale a|escr[ií]bele a|m[aá]ndale (un mensaje )?a \w+ (que|diciendo)|tell (?!me\b|us\b)\w+|text (?!me\b|us\b|messages?\b|back\b)\w+ \S+|let (?!me\b|us\b)\S+( \S+)? know|(?<!(?:a|an|any|the)\s)answer (?!me\b|us\b)\S+|send (?!me\b|us\b)\S+( \S+)? an? (message|text|msg)|(?<!(?:last|any|the)\s)msg \S+|m[aá]ndale (un )?(wasap|whatsapp|mensaje|msj) a \S+|(?<!(?:a|an|any|the)\s)reply to|(?:send|write|post|draft|compose|type) (?:a|an|the) (?:reply|answer) to|write back|text (?!me\b|us\b)\w+ (back|that)|text my \w+ back|message (?!me\b|us\b)(the |my )?\S+( \S+){0,2} (that|saying)`;
 
 const HINTS: readonly Hint[] = [
+  { pattern: TO_BOT, skills: ["message_bot"], force: true, needs: "message_bot" },
   { pattern: MAKE_BOT, skills: ["create_bot"], force: true, needs: "create_bot" },
   { pattern: CONNECT, skills: ["connect_service"], force: true, needs: "connect_service" },
   { pattern: PAY_PAGE, skills: ["pay_merchant"], force: true, needs: "pay_merchant" },

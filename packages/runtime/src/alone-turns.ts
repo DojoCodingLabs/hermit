@@ -15,7 +15,7 @@ export const ALONE_MAX_MODEL_CALLS = 3;
 export const ALONE_MAX_MS = 90_000;
 
 export type AloneTurnInput =
-  | { kind: "handoff"; fromBotId: string; text: string; reads?: readonly ReadKind[] }
+  | { kind: "handoff"; fromBotId: string; text: string; reads?: readonly ReadKind[]; /** #90: the A2A task this turn answers. */ taskId?: string }
   | { kind: "routine"; routineId: string; instruction: string; trusted: boolean; taintKind?: TaintSource["kind"] };
 
 export interface BlockedFollowUp {
@@ -40,6 +40,8 @@ export interface AloneTurnResult {
   executed: Array<{ skill: string; ok: boolean }>;
   blocked: BlockedFollowUp[];
   untrusted: boolean;
+  /** #90: what the turn's session read, private data or the web, for an answer's provenance (#80 point 2). */
+  reads: ReadKind[];
 }
 
 export interface AloneTurnDeps {
@@ -58,6 +60,8 @@ export interface AloneTurnDeps {
     userText: string;
     signal: StopSignal;
     held: (def: SkillDef, source?: string) => boolean;
+    /** #90: the A2A task a handoff turn answers. */
+    taskId?: string;
   }): Promise<{ skills: SkillRuntime[]; extraDefs: SkillDef[] }>;
   render(): Promise<RenderContext>;
   peopleFor(turn: BotTurn): PeopleDeps | undefined;
@@ -157,6 +161,7 @@ function toOutcome(result: TurnResult, session: SessionState, ctx: {
     executed: ctx.executed,
     blocked: ctx.blocked,
     untrusted: session.taint.length > 0,
+    reads: [...(session.reads ?? [])],
   };
   if (ctx.budgetHit) return { kind: "budget", ...base };
   if (result.kind === "final") return { kind: "final", text: result.text, ...base };
@@ -193,7 +198,7 @@ export async function runAloneTurn(
     if (prepared.taintSource) await deps.sessions.markTainted(sessionId, prepared.taintSource);
     const taintBefore = session.taint.length;
 
-    const held = (def: SkillDef, source?: string) => holds(turn.cage, { group: def.group, source });
+    const held = (def: SkillDef, source?: string) => holds(turn.cage, { id: def.id, group: def.group, source });
     const built = await deps.skillsFor({
       botId,
       turn,
@@ -201,6 +206,7 @@ export async function runAloneTurn(
       userText: prepared.userText,
       signal: budget.signal,
       held,
+      ...(input.kind === "handoff" && input.taskId !== undefined ? { taskId: input.taskId } : {}),
     });
     const peopleDeps = deps.peopleFor(turn);
     const blocked: BlockedFollowUp[] = [];

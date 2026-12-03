@@ -9,8 +9,8 @@
 import { readFileSync } from "node:fs";
 import { nodeSql } from "@hermit/sql-node";
 import {
-  createBotsStore, createMemory, createSessions, migrate, MIGRATIONS,
-  type ApprovalOutcome, type ApprovalRequest, type ContactEntry, type IntentSpec, type MailRenderContext, type SqlPort, type StopSignal, type WebHop,
+  createBotsStore, createMemory, createSessions, migrate, MIGRATIONS, serializeWalletRecord,
+  type ApprovalOutcome, type WalletRecord, type ApprovalRequest, type ContactEntry, type IntentSpec, type MailRenderContext, type SqlPort, type StopSignal, type WebHop,
 } from "@hermit/core";
 import { createAuditLog, ed25519Signer } from "@hermit/cage";
 import type { SkillRuntime } from "@hermit/agent";
@@ -94,7 +94,51 @@ export interface WorldOptions {
   pages?: Record<string, WebHop>;
   /** The intent launcher and the phone's contacts, for people by name (PDR-028). */
   people?: boolean;
+  /** #90: a testnet wallet, the approval key and the pay ports, so `pay` is on the menu of a bot that holds wallet_pay. */
+  pay?: boolean;
 }
+
+/** A made-up testnet wallet for `pay` (alone-turns.test.ts's). */
+const WALLET_RECORD: WalletRecord = {
+  v: 1, id: "w-1", address: "0x1111111111111111111111111111111111111111", path: "m/44'/60'/0'/0/0",
+  chainId: 2201, sealed: "sealed-bytes", words: 12, source: "created", createdAt: 1, backedUpAt: 2,
+};
+const payPorts = () => ({
+  approvalKey: {
+    port: {
+      state: async () => ({ state: "ready" as const, publicKey: "spki-test", level: "strongbox" as const }),
+      enroll: async () => ({ publicKey: "spki-test", signature: "sig-test", level: "strongbox" as const }),
+      destroy: async () => {},
+    },
+    randomBytes: (k: number) => new Uint8Array(k).fill(3),
+  },
+  wallet: {
+    key: { exists: async () => true, store: async () => "stored" as const, unwrap: async () => ({ kind: "key" as const, key: new Uint8Array(32).fill(9) }), destroy: async () => {} },
+    record: { read: async () => serializeWalletRecord(WALLET_RECORD), write: async () => {}, remove: async () => {} },
+    worklet: {
+      create: async () => { throw new Error("unused"); },
+      restore: async () => { throw new Error("unused"); },
+      reveal: async () => { throw new Error("unused"); },
+      balance: async () => ({ usdt0: 100_000_000n }),
+      close: async () => {},
+    },
+    random: (k: number) => new Uint8Array(k).fill(4),
+    onScreen: () => true,
+  },
+  pay: {
+    worklet: {
+      open: async () => ({ address: WALLET_RECORD.address }),
+      balance: async () => ({ usdt0: 100_000_000n, native: 10n ** 18n }),
+      quoteFee: async () => 0n,
+      sign: async () => "0x" + "11".repeat(65),
+      submit: async () => "0x" + "22".repeat(32),
+      receipt: async () => "success" as const,
+      close: async () => {},
+    },
+    confirm: async () => true,
+    copy,
+  },
+});
 
 /** An email in the fake inbox: `id` is the short id the list shows ("m1"). */
 export interface InboxMail { id: string; from: string; subject: string }
@@ -202,6 +246,7 @@ function world(sql: SqlPort, script: Step[], opts: WorldOptions = {}) {
             people: { contacts: { permission: async () => "granted" as const, entries: async () => (contactReads++, CONTACTS) }, copy },
           }
         : {}),
+      ...(opts.pay ? payPorts() : {}),
     },
     opts.profile ?? PROFILE,
   );

@@ -21,6 +21,9 @@ const CAL_TOMORROW = '{"choice":"calendar_read","args":{"from":"2026-11-12T00:00
 /** The cage's reason when, alone, private data and the web would meet in one run (modes.ts). */
 const SPLIT ="Alone, a bot can't read private data and use the web in the same run. It waits as a suggestion.";
 
+/** A prompt without message_bot's menu line, which names the other bots by design (#90): the rest is the bot's own. */
+const ownPart = (prompt: string) => prompt.split("\n").filter((l) => !l.startsWith("- message_bot:")).join("\n");
+
 test("Hermit resumes its kept chat after the upgrade", async () => {
   const w = await setupFrom16({ sessions: [["s1", 1]], turns: [["s1", "user", "hola"]] });
   expect(await w.hermit.resumeSession()).toBe("s1");
@@ -183,7 +186,7 @@ test("two bots' turns interleaved through the queue keep their own values", asyn
   const w = await setup(['{"choice":"respond"}', "Uno.", '{"choice":"respond"}', "Dos."]);
   await Promise.all([w.hermit.send(await w.hermit.resumeSession("b1"), "¿qué sabes?"), w.hermit.send(await w.hermit.resumeSession("b2"), "¿qué sabes?")]);
   for (const r of w.requests.filter((x) => x.cacheKey)) {
-    const sys = r.messages[0]!.content;
+    const sys = ownPart(r.messages[0]!.content);
     const [own, other] = r.cacheKey!.includes(":b1:") ? [["Viajes", "Lisboa"], ["Recetas", "arroz"]] : [["Recetas", "arroz"], ["Viajes", "Lisboa"]];
     for (const x of own) expect(sys).toContain(x);
     for (const x of other) expect(sys).not.toContain(x);
@@ -206,7 +209,7 @@ test("two bots' turns alternating call by call: every prompt, picks and replies,
   // b1's pick, b2's pick, then their replies: the turns took turns.
   expect(w.requests.map(whose)).toEqual(["b1", "b2", "b1", "b2"]);
   for (const r of w.requests) {
-    const sys = r.messages[0]!.content;
+    const sys = ownPart(r.messages[0]!.content);
     const [own, other] = whose(r) === "b1" ? [["Viajes", "Lisboa"], ["Recetas", "arroz"]] : [["Recetas", "arroz"], ["Viajes", "Lisboa"]];
     for (const x of own) expect(sys).toContain(x);
     for (const x of other) expect(sys).not.toContain(x);
@@ -303,7 +306,10 @@ describe("Hermit stays itself (Task 9 ruling)", () => {
     alone.say('{"choice":"respond"}', "Hola.");
     for (const w of [withBots, alone]) await w.hermit.send(await w.hermit.resumeSession(), "hola");
     expect(withBots.requests).toHaveLength(2);
-    expect(withBots.requests.map((r) => r.messages)).toEqual(alone.requests.map((r) => r.messages));
+    // #90: with bots to reach, Hermit's menu adds message_bot's line, naming them; nothing else changes.
+    expect(withBots.requests[0]!.messages[0]!.content).toContain("\n- message_bot: Ask another of the user's bots to work on something: Viajes, Recetas\n");
+    const withoutBus = (ms: (typeof withBots.requests)[number]["messages"]) => ms.map((m) => ({ ...m, content: ownPart(m.content) }));
+    expect(withBots.requests.map((r) => withoutBus(r.messages))).toEqual(alone.requests.map((r) => r.messages));
   });
 });
 

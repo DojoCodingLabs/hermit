@@ -14,6 +14,8 @@ export interface PromptContext {
    * Never in a prompt. Without it, the real clock in UTC.
    */
   clock?: { now: number; timeZone: string };
+  /** Multi-bot wave 2 (#90): the names of the bots this turn can message, from the roster, for the router. Never in the prompt. */
+  bots?: readonly string[];
   /** The bot's role, as the user wrote and confirmed it. Absent: every prompt is Hermit's own, byte for byte (the runtime never sets it for Hermit). */
   role?: BotRole;
 }

@@ -1,4 +1,4 @@
-import { MAX_BOT_NAME_CHARS, MAX_ROLE_CHARS, RESERVED_GROUPS, SKILL_GROUPS, skillId, type JsonSchema, type SkillDef, type SkillGroup } from "@hermit/core";
+import { MAX_BOT_NAME_CHARS, MAX_ROLE_CHARS, RESERVED_GROUPS, SKILL_GROUPS, skillId, type AgentCard, type JsonSchema, type SkillDef, type SkillGroup } from "@hermit/core";
 
 /**
  * Multi-bot (spec 6.4 "Creating a bot", 6.8): "créame un bot de viajes". The model picks this skill and drafts the
@@ -38,3 +38,82 @@ export const createBotDef: SkillDef<Args> = {
   // Never asked for (a read), so no sheet shows it; the card is drawn from the offer's typed fields.
   describeAction: (a) => ({ title: "Propose a bot", lines: [{ label: "Name", labelKey: "name", value: String(a.name ?? "") }] }),
 };
+
+/**
+ * Multi-bot wave 2 (#90, spec 6.3, decided in #80): the bus. `message_bot` hands work to another of the user's bots:
+ * the model names the bot as the user sees it and writes the request; code resolves the name from the roster, refuses a
+ * name that isn't a bot or is the sender itself, runs its checks, and only then writes the task and queues the
+ * receiver's alone turn. `reply_to_bot` closes the task the turn was started by, with the result; code binds it to that
+ * task, so the model never types an id. Both are in no group, local writes, tier low: while "Bots can message each
+ * other" is on, every bot holds them, and they run alone in every mode once code's checks pass.
+ */
+type MessageArgs = { bot?: string; request?: string };
+type ReplyArgs = { result?: string };
+
+/** The longest request or answer a message carries. */
+export const MAX_BOT_MESSAGE_CHARS = 1000;
+
+const messageArgs: JsonSchema = {
+  type: "object",
+  properties: {
+    bot: { type: "string", description: "The bot's name, exactly as listed", maxLength: MAX_BOT_NAME_CHARS },
+    request: { type: "string", description: "What the bot should do, in the user's language", maxLength: MAX_BOT_MESSAGE_CHARS },
+  },
+  required: ["bot", "request"],
+  additionalProperties: false,
+};
+
+const replyArgs: JsonSchema = {
+  type: "object",
+  properties: {
+    result: { type: "string", description: "The answer to the request, in the language it was asked in", maxLength: MAX_BOT_MESSAGE_CHARS },
+  },
+  required: ["result"],
+  additionalProperties: false,
+};
+
+const text = (v: unknown) => (typeof v === "string" ? v : "");
+
+export const messageBotDef: SkillDef<MessageArgs> = {
+  id: skillId("message_bot"),
+  version: 1,
+  // A task row and a queued turn on the phone; nothing leaves it.
+  risk: "local_write",
+  producesUntrusted: false,
+  // Low, and no group on purpose: the switch is the permission (#80).
+  tier: "low",
+  menuLine: "Ask another of the user's bots to work on something. Name the bot exactly as listed and write the request (\"pídele a Viajes que...\", \"dile a Viajes que busque...\", \"ask Viajes to...\", \"have Viajes check...\"). It works on it alone and answers later.",
+  args: messageArgs,
+  describeAction: (a) => ({
+    title: "Send a request to another bot",
+    lines: [{ label: "Bot", labelKey: "name", value: text(a.bot) }, { label: "Request", labelKey: "request", value: text(a.request) }],
+  }),
+};
+
+export const replyToBotDef: SkillDef<ReplyArgs> = {
+  id: skillId("reply_to_bot"),
+  version: 1,
+  risk: "local_write",
+  producesUntrusted: false,
+  tier: "low",
+  menuLine: "Answer the bot that sent you this request, with the result, and close it (\"respóndele con...\", \"reply to it with...\"). Only when another bot asked you something.",
+  args: replyArgs,
+  describeAction: (a) => ({ title: "Answer the bot that asked", lines: [{ label: "Answer", labelKey: "message", value: text(a.result) }] }),
+};
+
+/** A name as one item of the menu line's list: nothing in it can end the item, the list or the line. */
+const listItem = (name: string) => name.replace(/[().,;:"«»“”]/g, " ").replace(/\s+/g, " ").trim();
+
+/**
+ * message_bot for one turn: its menu line lists the bots the sender can reach, by the names on their Agent Cards, all
+ * before the line's first sentence ends (the short menu shows only that part). Code writes it from the cards it is
+ * given, never the model, so a bot that isn't on the roster is never named.
+ */
+export function messageBotFor(cards: readonly Pick<AgentCard, "name">[]): SkillDef<MessageArgs> {
+  const names = cards.map((c) => listItem(c.name)).filter(Boolean);
+  const first = names[0] ?? "Viajes";
+  return {
+    ...messageBotDef,
+    menuLine: `Ask another of the user's bots to work on something: ${names.join(", ")}. Name the bot exactly as listed and write the request ("pídele a ${first} que...", "dile a ${first} que busque...", "ask ${first} to...", "have ${first} check..."). It works on it alone and answers later.`,
+  };
+}

@@ -22,6 +22,8 @@ export interface BotTurn {
   profileReads: ReadKind[];
   /** `hermit-v1:<botId>` (spec 6.6). */
   cacheKey: string;
+  /** #90: the names of the bots it can message, from their Agent Cards; empty while bots can't message each other. */
+  reachable: string[];
 }
 
 /** The bot as the cage sees it: it inherits the global mode until it has its own (spec 6.4.1), and Hermit holds every group. */
@@ -37,7 +39,7 @@ export function cageFor(bot: Bot, globalMode: PermissionMode): BotCage {
 export function botMenu(defs: readonly SkillDef[], cage: BotCage, sourceOf: (def: SkillDef) => string | undefined = () => undefined): { menu: SkillDef[]; withheld: SkillDef[] } {
   const menu: SkillDef[] = [];
   const withheld: SkillDef[] = [];
-  for (const def of defs) (holds(cage, { group: def.group, source: sourceOf(def) }) ? menu : withheld).push(def);
+  for (const def of defs) (holds(cage, { id: def.id, group: def.group, source: sourceOf(def) }) ? menu : withheld).push(def);
   return { menu, withheld };
 }
 

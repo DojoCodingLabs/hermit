@@ -37,6 +37,7 @@ const d = (skill: string, risk: Risk, facts: SkillFacts, o: Turn) => {
 const READ_WEB = { tier: "low", group: "web_read" } as const, REPLY = { tier: "medium", group: "messages_reply" } as const;
 const WALLET = { tier: "high", group: "wallet_pay" } as const;
 const DDG = "https://html.duckduckgo.com/html/";
+const ALONE_TAINTED = session({ unattended: true, taint: [WEB] });
 
 describe("permission modes in the cage (spec 6.4, 6.4.1)", () => {
   test("no bot: decide gives today's answers", () => {
@@ -340,5 +341,47 @@ describe("permission modes in the cage (spec 6.4, 6.4.1)", () => {
         ]);
       }
     }
+  });
+});
+
+describe("the bus skills (#90, decided in #80): the switch is the permission", () => {
+  const BUS = { tier: "low" } as const;
+  const on = (mode: PermissionMode, primary = false) => ({ ...cage(mode, []), primary, bus: true });
+  const decideBus = (skill: string, bot: ReturnType<typeof on>, o: { alone?: boolean; taint?: boolean } = {}) => {
+    const r = decide(call(skill, {}), "local_write", session({ unattended: o.alone ?? false, taint: o.taint ? [WEB] : [] }), defaultRules(), { bot, skill: BUS });
+    return [r.effect, r.ruleId, r.byMode, r.followUp];
+  };
+
+  test("while the switch is on, every bot holds both, with no grant; off, none does, Hermit included", () => {
+    for (const id of ["message_bot", "reply_to_bot"]) {
+      expect(holds(on("ask"), { id, tier: "low" })).toBe(true);
+      expect(holds(on("ask", true), { id, tier: "low" })).toBe(true);
+      expect(holds({ ...on("ask"), bus: false }, { id, tier: "low" })).toBe(false);
+      expect(holds({ ...on("ask", true), bus: false }, { id, tier: "low" })).toBe(false);
+      expect(holds(cage("ask"), { id, tier: "low" })).toBe(false);
+    }
+  });
+
+  test("they run alone in every mode, even after another bot's text, logged as the mode's", () => {
+    for (const mode of PERMISSION_MODES) for (const skill of ["message_bot", "reply_to_bot"]) {
+      expect(decideBus(skill, on(mode), { alone: true, taint: true }), `${mode} ${skill}`).toEqual(["allow", mode === "dont_ask" ? "mode-dont-ask" : "bot-bus", mode, undefined]);
+      expect(decideBus(skill, on(mode), { alone: true })[0], `${mode} ${skill} clean`).toBe("allow");
+    }
+  });
+
+  test("off, they are denied in every mode, alone or not", () => {
+    for (const mode of PERMISSION_MODES) for (const alone of [false, true])
+      expect(decideBus("message_bot", { ...on(mode), bus: false }, { alone })).toEqual(["deny", "bot-not-granted", undefined, undefined]);
+  });
+
+  test("in a chat they are today's local writes: clean runs, after others' text Ask asks", () => {
+    expect(decideBus("message_bot", on("ask", true))[0]).toBe("allow");
+    expect(decideBus("message_bot", on("ask", true), { taint: true })[0]).toBe("ask");
+  });
+
+  test("the rule is theirs alone: another skill with no group is still the primary bot's only, and money stays a note", () => {
+    expect(decide(call("create_bot", {}), "read", ALONE_TAINTED, defaultRules(), { bot: on("dont_ask"), skill: BUS }).ruleId).toBe("bot-not-granted");
+    const pay = decide(PAY_CALL, "spend", ALONE_TAINTED, withPay(defaultRules()), { bot: { ...cage("dont_ask"), bus: true }, skill: WALLET });
+    expect([pay.effect, pay.ruleId, pay.followUp]).toEqual(["deny", "bot-alone-money", "money_note"]);
   });
 });

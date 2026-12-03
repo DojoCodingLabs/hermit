@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { connectSkill, createBotDef, firstWinSkills, intentSkills, mailSkillDefs, payDef, payMerchantDef, webSkills } from "@hermit/skills";
+import { connectSkill, createBotDef, firstWinSkills, intentSkills, mailSkillDefs, messageBotDef, payDef, payMerchantDef, webSkills } from "@hermit/skills";
 import { EXAMPLE_BANK } from "../src/example-bank.ts";
 import { narrowMenu, planIntents, REPLY_COMMAND_WORDS, routeIntent } from "../src/intent-hints.ts";
 
@@ -472,5 +472,53 @@ describe("a reply sent to someone is asked for, in Hermit's chat too (Task 19 re
   });
   test.each(["is there a reply to my message from Ana Prueba", "do I have an answer from Carlos Demo", "did Ana Prueba send a reply?"])("%s is not routed to the reply", (text) => {
     expect(route(text).skills.map((s) => s.id as string).sort()).not.toEqual(["read_messages", "reply_message"]);
+  });
+});
+
+describe("message_bot (#90): handing work to another bot routes to it, by the names on the roster", () => {
+  const CLOCK = { now: Date.UTC(2026, 10, 12, 15), timeZone: "America/Costa_Rica" };
+  const withBus = [...firstWinSkills, ...webSkills, ...mailSkillDefs, ...intentSkills, payDef, messageBotDef];
+  const roster = (...bots: string[]) => ({ ...CLOCK, bots });
+  const TEAM = roster("Viajes", "Recetas", "Noticias");
+  const toBot = (text: string, ctx = TEAM) => expect(routeIntent(text, withBus, ctx)).toMatchObject({ skills: [{ id: "message_bot" }], force: true });
+
+  test.each([
+    "pídele a Viajes que busque trenes a Lisboa",
+    "Pidele a viajes que revise los vuelos del viernes",
+    "dile a Recetas que busque una receta con arroz",
+    "Hermit, pregúntale a Noticias qué pasó hoy",
+    "ask Viajes to find a train to Lisboa",
+    "have Noticias check the headlines",
+    "tell Recetas to plan dinner",
+    "pídele a Viajes que pague el boleto de 20 dólares",
+  ])("routes to message_bot: %s", (text) => toBot(text));
+
+  test.each([
+    ["dile a Ana que llego tarde", ["reply_message", "read_messages"]],
+    ["tell Ana I'm on my way", ["reply_message", "read_messages"]],
+    ["pídele a Viajeros que busque trenes", undefined],
+  ])("a name that isn't a bot routes as before: %s", (text, expected) => {
+    const r = routeIntent(text, withBus, TEAM);
+    expect(r.skills.map((s) => s.id)).not.toEqual(["message_bot"]);
+    if (expected) expect(r.skills.map((s) => s.id as string).sort()).toEqual([...expected].sort());
+  });
+
+  test("the roster decides, never a fixed list: once Ana is a bot, \"dile a Ana que...\" goes to her", () => {
+    toBot("dile a Ana que busque recetas", roster("Ana", "Viajes"));
+    expect(routeIntent("dile a Ana que busque recetas", withBus, roster("Viajes")).skills.map((s) => s.id as string).sort()).toEqual(["read_messages", "reply_message"]);
+  });
+
+  test("without message_bot on the menu, or without a roster, the same words route as before", () => {
+    const without = withBus.filter((s) => s.id !== "message_bot");
+    for (const text of ["dile a Recetas que busque una receta con arroz", "ask Viajes to find a train"]) {
+      expect(routeIntent(text, without, TEAM).skills.map((s) => s.id)).not.toContain("message_bot");
+      expect(routeIntent(text, withBus, CLOCK).skills.map((s) => s.id)).not.toEqual(["message_bot"]);
+    }
+  });
+
+  test("a bot named in passing is not a handoff", () => {
+    for (const text of ["¿qué hizo Viajes ayer?", "Viajes me ayudó mucho", "recuérdame mañana a las 9 hablar con Recetas"]) {
+      expect(routeIntent(text, withBus, TEAM).skills.map((s) => s.id), text).not.toEqual(["message_bot"]);
+    }
   });
 });

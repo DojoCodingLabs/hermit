@@ -152,7 +152,11 @@ export function createModelPort(engine: CompletionEngine, profile: ModelProfile,
       const asked = userIdx > 0 && messages[userIdx - 1]!.role === "assistant" && /[?？¿]/.test(messages[userIdx - 1]!.content);
       const earlier = asked ? [...messages.slice(0, userIdx - 1)].reverse().find(isUser)?.content : undefined;
       // The phone's clock and zone for day words ("el viernes" at 20:00 is tomorrow, not a week away, W1 review).
-      const clock = context().clock;
+      // #90: the roster's names too, so "dile a Ana que..." hands work to a bot only when Ana is one.
+      const turnContext = context();
+      const clock = turnContext.bots?.length
+        ? { now: turnContext.clock?.now ?? Date.now(), timeZone: turnContext.clock?.timeZone ?? "UTC", bots: turnContext.bots }
+        : turnContext.clock;
       let route = routeIntent(earlier ? `${earlier}\n${lastUser}` : lastUser, menu.map((id) => ({ id })), clock);
       // Several requests in one message: the first clause not yet done this turn decides the route, forced.
       const plan = planIntents(lastUser, menu.map((id) => ({ id })), clock);

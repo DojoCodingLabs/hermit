@@ -1,6 +1,6 @@
 import { cacheKeyFor, type BotPorts, type BotProposalView, type HermitBotsApi, type RunPriority } from "./bot-api.ts";
 import {
-  argsHash, calendarChoice, createBotsStore, createEventLog, createRoutinesStore, createHostCounter, createMemory, createMessageStore, createReminders, createSessions, createVaultStore, describeNowForModel, loginIndex, migrate,
+  argsHash, calendarChoice, createA2aStore, createBotsStore, createEventLog, createRoutinesStore, createHostCounter, createMemory, createMessageStore, createReminders, createSessions, createVaultStore, describeNowForModel, loginIndex, migrate,
   ReminderError, searchProvider, skillId, type SkillId,
   type ApprovalKeyPort, type OneTimeCodePort, type ApprovalOutcome, type ApprovalPort, type CalendarChoice, type CalendarPort, type ContactsPort, type HostCount, type MailRenderContext, type Memory, type MessageStore,
   type IntentLauncherPort, type NotifierPort, type Outcome, type Reminder, type ReplySenderPort, type SearchProvider, type SignerPort, type SqlPort, type StopSignal,
@@ -8,7 +8,7 @@ import {
 } from "@hermit/core";
 import { activityDetail, activityRows, chainView, createAuditLog, decide, defaultRules, holds, withPay, type ActivityDetail, type ActivityRow, type ChainView } from "@hermit/cage";
 import { addReads, calendarSkills, extractReadable, intentSkillRuntimes, memorySkills, messageSkills, readWebSkills, reminderSkills, runTurn, searchWebSkills, STOPPED_NOTE, type AnswerWords, type Choice, type PaymentReceipt, type PeopleDeps, type SkillRuntime, type StepEvent, type WebLanguage, type WebPageRecord } from "@hermit/agent";
-import { connectSkill, createBotDef, firstWinSkills, intentSkills, payDef, payMerchantDef, serviceFromUser, webSkills } from "@hermit/skills";
+import { connectSkill, createBotDef, firstWinSkills, intentSkills, messageBotFor, payDef, payMerchantDef, replyToBotDef, serviceFromUser, webSkills } from "@hermit/skills";
 import { createModelPort, endAtBoundary, quarantinedRead, userLanguage, type CompletionEngine, type ModelProfile } from "@hermit/model";
 import {
   actOnSuggestion, createBriefings, createNightLock, NightAborted, parseNightSettings, runNightShift, scheduleBriefingNotice, validateNightSettings,
@@ -34,6 +34,7 @@ import { botMenu, cageFor, roleFor, type BotTurn } from "./bot-turns.ts";
 import { createBotsApi, isModeSetting } from "./bots.ts";
 import { createBotProposals, createBotRuntime } from "./bot-proposals.ts";
 import { runAloneTurn, type AloneTurnInput, type AloneTurnLive, type AloneTurnResult } from "./alone-turns.ts";
+import { createHandoffs, type HandoffDelivery } from "./handoffs.ts";
 
 /**
  * The phone's composition root for the first win. The app supplies adapters for each port;
@@ -288,6 +289,11 @@ export interface Hermit extends HermitBotsApi {
    * never opens an approval sheet.
    */
   runAlone(botId: string, input: AloneTurnInput, live?: AloneTurnLive): Promise<AloneTurnResult>;
+  /**
+   * Multi-bot wave 2 (#90): handoffs on the bus. A bot's message_bot queues the receiver's alone turn; `idle` waits until
+   * every delivery queued so far ended and returns those that ended since it was last called.
+   */
+  handoffs: { idle(): Promise<HandoffDelivery[]> };
   /** The notification listener feeds this (live, or the native queue on start). */
   messages: MessageStore;
   activity(): Promise<{ rows: ActivityRowView[]; chain: ChainView }>;
@@ -389,6 +395,8 @@ export type SettingKey = "onboarding.done" | "locale.override" | "calendar.id" |
    * means Ask. Read here; written only by `modes.setGlobal` (`settings.set` refuses it).
    */
   | "bots.mode"
+  /** #90 (spec 6.5): "Bots can message each other": "0" is off; absent or anything else is on, the default. */
+  | "bots.messaging"
   /** SL-37: the approval key's public part, pinned at enrollment (JSON). */
   | "approval.key"
   /** "1" once the user opted in to Dojo's relay on HM-CONN-05; absent means off (PDR-022, US-CONN-10). */
@@ -631,6 +639,21 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
   const proposalSay = answerWords ? (key: string, said: string) => answerWords.copy(answerWords.language(said), key) : undefined;
   const botProposal = (turn: { onBotProposal?(view: BotProposalView): void }): SkillRuntime[] =>
     proposalSay && turn.onBotProposal ? [createBotRuntime(proposals, proposalSay, turn.onBotProposal)] : [];
+
+  // Multi-bot wave 2 (#90, spec 6.3, 6.5): handoffs on the in-process A2A bus. "Bots can message each other" is the
+  // permission (#80): on by default, and read again when a message_bot runs. Code resolves the name, runs its checks,
+  // writes the task and queues the receiver's alone turn at "handoff" priority; its answer closes the task.
+  const messagingOn = async () => (await settings.get("bots.messaging")) !== "0";
+  const handoffs = createHandoffs({
+    a2a: createA2aStore(sql, ports.now, ports.newId),
+    roster: () => store.list(),
+    enabled: messagingOn,
+    audit,
+    now: ports.now,
+    newId: ports.newId,
+    runAlone: (botId, input) => api.runAlone(botId, input),
+    ...(answerWords ? { say: (key: string, said: string, vars?: Record<string, string>) => answerWords.copy(answerWords.language(said), key, vars) } : {}),
+  });
   /**
    * Every built-in runtime, for one turn: its readers wait in the queue at `engine`'s priority, and its notes are `notes`
    * (the bot's own and the shared profile; Hermit's for the night shift and its suggestions).
@@ -849,8 +872,11 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
     const bot = await store.get(botId);
     if (!bot) throw new Error(`No bot ${botId}.`);
     // The mode every bot without its own runs in (spec 6.4.1): the user's choice in Settings, Ask until there is one.
-    const cage = cageFor(bot, await botsApi.modes.global());
+    const cage = { ...cageFor(bot, await botsApi.modes.global()), bus: await messagingOn() };
     const { menu: held, withheld } = botMenu(menu, cage);
+    // #90: message_bot, its menu line naming the bots this one can reach from their Agent Cards; none to reach, none.
+    const cards = cage.bus ? await handoffs.reachable(bot.id) : [];
+    if (cards.length) held.push(messageBotFor(cards));
     // Security review 00:40: the snapshot never comes without what its notes were read from.
     const notes = await memory.forBot(bot.id).snapshot();
     const role = roleFor(bot);
@@ -859,6 +885,7 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
       profile: notes.text.split("\n").map((l) => l.replace(/^-\s*/, "").trim()).filter(Boolean),
       profileReads: notes.kinds,
       cacheKey: cacheKeyFor(bot.id),
+      reachable: cards.map((c) => c.name),
     };
   };
 
@@ -880,6 +907,7 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
       now: describeNowForModel(ports.now(), ports.timeZone()),
       // The router reads day words on the phone's clock and zone (W1 review).
       clock: { now: ports.now(), timeZone: ports.timeZone() },
+      ...(turn.reachable.length ? { bots: turn.reachable } : {}),
       profile: turn.profile,
       ...(turn.role ? { role: turn.role } : {}),
     }), {
@@ -1205,7 +1233,7 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
       // Every call of this turn waits in the queue as the user's, its readers' too.
       const engine = engineAt("user");
       // Spec 6.4: the bot uses only what it holds, by a skill's group or, for a connector's or a server's, by its source.
-      const held = (def: SkillDef, source?: string) => holds(turn.cage, { group: def.group, source });
+      const held = (def: SkillDef, source?: string) => holds(turn.cage, { id: def.id, group: def.group, source });
 
       const started = ports.now();
       let firstActionAt: number | undefined;
@@ -1258,6 +1286,7 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
           ...recipeSkills,
           ...(payments ? [await payments.runtime()] : []),
           ...merchantTurn({ engine, ...(signal ? { signal } : {}), onPage: (p) => (pageThisTurn = p) }),
+          ...handoffs.runtimes({ botId }),
         ].filter((r) => held(r.def, r.source)),
         // The bot's grants, sources and mode settle every decision, and its cache key goes with every call (spec 6.4, 6.6).
         bot: turn.cage,
@@ -1514,6 +1543,7 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
       const genesis = await audit.clear({ ts: ports.now(), sessionId: CLEAR_SESSION });
       return { kind: "cleared", count: genesis.clearedCount ?? 0 };
     },
+    handoffs: { idle: () => handoffs.idle() },
     runAlone(botId, input, live = {}) {
       return runAloneTurn(
         {
@@ -1525,7 +1555,7 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
           turnFor,
           engineAt,
           modelFor: (turn, engine, extra) => portFor(turn, engine, extra),
-          skillsFor: async ({ botId: id, engine, userText, signal, held }) => {
+          skillsFor: async ({ botId: id, engine, userText, signal, held, taskId }) => {
             const provider = ports.web ? searchProvider(await settings.get("search.provider")) : undefined;
             const extra = await extraForTurn(userText, held);
             const mcpSkills = extra.flatMap((x) => (x.mcp ? [x.mcp] : []));
@@ -1536,8 +1566,11 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
               ...connectorRuntimes(connSkills),
               ...(payments ? [await payments.runtime()] : []),
               ...merchantTurn({ engine, signal, onPage: () => {} }),
+              ...handoffs.runtimes({ botId: id, ...(taskId !== undefined ? { taskId } : {}) }),
             ].filter((r) => held(r.def, r.source));
-            return { skills: list, extraDefs: extra.map((x) => (x.mcp ?? x.connector)!.def) };
+            // #90: reply_to_bot only in a turn a handoff started, bound by code to that task.
+            const answer = taskId !== undefined && held(replyToBotDef as SkillDef) ? [replyToBotDef as SkillDef] : [];
+            return { skills: list, extraDefs: [...extra.map((x) => (x.mcp ?? x.connector)!.def), ...answer] };
           },
           render: async () => renderFor(ports.web ? searchProvider(await settings.get("search.provider")) : undefined),
           peopleFor: (turn) => (holds(turn.cage, { group: "contacts" }) ? people() : undefined),

@@ -18,15 +18,31 @@ export interface BotCage {
   mode: PermissionMode;
   grants: readonly SkillGroup[];
   sources: BotSources;
+  /**
+   * Multi-bot wave 2 (#80): "Bots can message each other", read by code from the setting when the turn starts. While it
+   * is on, the bot holds the bus skills; absent means off.
+   */
+  bus?: boolean;
 }
 
-/** What code knows about the called skill. `source`: a connector or MCP server id, set by code. */
-export interface SkillFacts { tier?: RiskTier; group?: SkillGroup; source?: string }
+/**
+ * What code knows about the called skill. `source`: a connector or MCP server id, set by code. `id`: the skill's id, as
+ * code knows it; `decide` sets it from the call.
+ */
+export interface SkillFacts { tier?: RiskTier; group?: SkillGroup; source?: string; id?: string }
+
+/**
+ * Multi-bot wave 2 (#80, spec 6.5): the bus skills. They are in no group: the switch is the permission, so while it is on
+ * every bot holds them, Hermit too, and off no bot does. Code checks the target, the hop cap, the budget and the one
+ * reply before anything queues; the cage lets them run alone in every mode.
+ */
+export const BUS_SKILLS: readonly string[] = ["message_bot", "reply_to_bot"];
 
 const SEARCH = "search_web";
 
-/** The primary bot holds every skill; another bot holds a skill through its group or its source, and nothing else. */
+/** The bus skills follow the switch; otherwise the primary bot holds every skill, and another bot holds one through its group or its source, and nothing else. */
 export function holds(bot: BotCage, skill: SkillFacts): boolean {
+  if (skill.id !== undefined && BUS_SKILLS.includes(skill.id)) return bot.bus === true;
   if (bot.primary) return true;
   if (skill.group !== undefined) return bot.grants.includes(skill.group);
   if (skill.source !== undefined) return bot.sources.connectors.includes(skill.source);
@@ -72,6 +88,7 @@ const SUGGEST = "No one is here to approve. It waits as a suggestion.";
 const AUTO = "Auto runs low-risk steps without asking.";
 const DONT_ASK = "Don't ask runs this without asking.";
 const SOURCES = "Alone, a bot may read, keep notes and use its own sources.";
+const BUS = "Bots can message each other. Code checked this message before it runs.";
 
 interface BotCall {
   call: ToolCall;
@@ -93,15 +110,18 @@ interface BotCall {
  * 3. A deny stays a deny, in every mode.
  * 4. In a chat: Ask is today's rules; Auto runs a low step that would ask; Don't ask runs every step that would ask.
  * 5. Alone, Don't ask runs everything that's left.
- * 6. Alone, in Ask and Auto, a run that read private data can't use the web, and the other way round.
- * 7. Alone, in Ask and Auto: reads, notes, the private data the bot holds, and its own sites and connectors.
- * 8. Alone, Auto runs a low step anywhere, except an unscoped search (not in sources).
- * 9. The rest waits as a suggestion.
+ * 6. Alone, the bus skills run in every mode (#80): code checked the target, the hop cap and the one reply first.
+ * 7. Alone, in Ask and Auto, a run that read private data can't use the web, and the other way round.
+ * 8. Alone, in Ask and Auto: reads, notes, the private data the bot holds, and its own sites and connectors.
+ * 9. Alone, Auto runs a low step anywhere, except an unscoped search (not in sources).
+ * 10. The rest waits as a suggestion.
  * A step the mode let run without a sheet carries `byMode`; the loop binds it like an approval. When today's decision
  * already allows the step, it is returned as it is.
  */
 export function decideForBot(base: PolicyDecision, input: BotCall): PolicyDecision {
-  const { call, risk, session, bot, skill } = input;
+  const { call, risk, session, bot } = input;
+  // The id is the call's, set here by code, so the bus rule can't be reached by facts that name another skill.
+  const skill: SkillFacts = { ...input.skill, id: call.skill };
   const alone = session.unattended;
   const run = (mode: PermissionMode, ruleId: string, reason: string): PolicyDecision =>
     base.effect === "ask" ? { ...base, effect: "allow", ruleId, reason, requireBiometric: false, byMode: mode } : base;
@@ -113,12 +133,13 @@ export function decideForBot(base: PolicyDecision, input: BotCall): PolicyDecisi
   const auto = bot.mode === "auto" && autoRuns(input);
   if (!alone) return auto ? run("auto", "mode-auto-low", AUTO) : base; // 4 (Ask, Auto)
 
+  if (BUS_SKILLS.includes(call.skill)) return run(bot.mode, "bot-bus", BUS); // 6
   const kind = readKind(skill.group, skill.source);
   const other: ReadKind = kind === "private" ? "web" : "private";
-  if (kind !== undefined && session.reads?.includes(other)) return deny("bot-alone-split", SPLIT, "suggestion"); // 6
-  if (aloneAllowed(input)) return run(bot.mode, "bot-alone-sources", SOURCES); // 7
-  if (auto && call.skill !== SEARCH) return run("auto", "mode-auto-low", AUTO); // 8
-  return { ...deny("bot-alone-suggest", SUGGEST, "suggestion"), taintInfluenced: base.taintInfluenced }; // 9
+  if (kind !== undefined && session.reads?.includes(other)) return deny("bot-alone-split", SPLIT, "suggestion"); // 7
+  if (aloneAllowed(input)) return run(bot.mode, "bot-alone-sources", SOURCES); // 8
+  if (auto && call.skill !== SEARCH) return run("auto", "mode-auto-low", AUTO); // 9
+  return { ...deny("bot-alone-suggest", SUGGEST, "suggestion"), taintInfluenced: base.taintInfluenced }; // 10
 }
 
 /**

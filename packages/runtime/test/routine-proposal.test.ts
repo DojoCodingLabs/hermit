@@ -2,7 +2,8 @@
  * Multi-bot wave 2 (#98, spec 6.7, 6.8 and 7, decided in #80 and #83): a bot sets up a routine from its chat. The model
  * proposes; code reads the words for when, keeps an offer by a one-time id that expires, and ends the turn in code's
  * words; the chat draws the card. Nothing is created until the user taps Create. Drafted after reading others' text, the
- * card says so and its routine is stored untrusted. Synthetic names only.
+ * card offers only Review (#80 point 6, ruling R6): nothing is saved until the user confirms on the edit screen, and
+ * then the words are the user's. Synthetic names only.
  */
 import { describe, expect, test } from "vitest";
 import type { EngineRequest } from "@hermit/model";
@@ -83,7 +84,7 @@ describe("a routine proposed in a bot's chat (#98)", () => {
     expect(await w.hermit.bots.createRoutine(again.offerId, { words: `  ${again.words} ` })).toMatchObject({ kind: "done", routine: { trust: "confirmed" } });
   });
 
-  test("a card drafted after reading a page says so, and its routine is stored untrusted", async () => {
+  test("a card drafted after reading a page offers only Review: Create is refused, nothing is saved", async () => {
     const w = await setup([READ, SUMMARY, PROPOSE()], { pages: { [SITE]: page(SITE) } });
     const chat = await w.hermit.resumeSession("b1");
     await w.hermit.send(chat, `lee ${SITE}`);
@@ -92,17 +93,25 @@ describe("a routine proposed in a bot's chat (#98)", () => {
     const proposal = proposalOf(view);
     expect(proposal.tainted).toBe(true);
     expect(view).toMatchObject({ text: copy("es-419", "HM-CHAT-01.routine.offerTainted") });
-    const made = await w.hermit.bots.createRoutine(proposal.offerId);
-    expect(made).toMatchObject({ kind: "done", routine: { trust: "untrusted", taintKind: proposal.taintKind } });
-    expect(proposal.taintKind).toEqual(expect.any(String));
+    expect(await w.hermit.bots.createRoutine(proposal.offerId)).toEqual({ kind: "refused", reason: "needs_review" });
+    expect(await w.hermit.bots.routines("b1")).toEqual([]);
+    // Still there for the review.
+    expect(w.hermit.bots.routineProposal(proposal.offerId)).toEqual(proposal);
   });
 
-  test("an offer from a tainted turn stays untrusted with the offer's words, even through Edit", async () => {
-    const w = await setup([READ, SUMMARY, PROPOSE()], { pages: { [SITE]: page(SITE) } });
+  test("Review, then confirm on the edit screen, saves it as the user's: confirmed as shown, typed when changed", async () => {
+    const w = await setup([READ, SUMMARY, PROPOSE(), PROPOSE()], { pages: { [SITE]: page(SITE) } });
     const chat = await w.hermit.resumeSession("b1");
     await w.hermit.send(chat, `lee ${SITE}`);
-    const proposal = proposalOf(await w.hermit.send(chat, "revisa los precios de vuelos a Lisboa cada hora"));
-    expect(await w.hermit.bots.createRoutine(proposal.offerId, { words: proposal.words })).toMatchObject({ kind: "done", routine: { trust: "untrusted" } });
+    const first = proposalOf(await w.hermit.send(chat, "revisa los precios de vuelos a Lisboa cada hora"));
+    const kept = await w.hermit.bots.createRoutine(first.offerId, { words: first.words, reviewed: true });
+    expect(kept).toMatchObject({ kind: "done", routine: { trust: "confirmed", words: first.words } });
+    expect((kept as { routine: { taintKind?: string } }).routine.taintKind).toBeUndefined();
+    const second = proposalOf(await w.hermit.send(chat, "revisa los precios de vuelos a Lisboa cada hora"));
+    expect(second.tainted).toBe(true);
+    expect(await w.hermit.bots.createRoutine(second.offerId, { words: "Revisa los precios de vuelos a Lisboa cada 2 horas", reviewed: true }))
+      .toMatchObject({ kind: "done", routine: { trust: "typed", rule: { kind: "every_minutes", minutes: 120 } } });
+    expect(await w.hermit.bots.createRoutine(second.offerId, { reviewed: true })).toEqual({ kind: "refused", reason: "offer_gone" });
   });
 
   test("an offer expires", async () => {

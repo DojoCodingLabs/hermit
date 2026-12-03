@@ -481,12 +481,12 @@ export function createBotsApi(deps: BotsApiDeps): { bots: HermitBots; modes: Her
     async createRoutine(offerId, opts = {}) {
       const offer = deps.routineProposals?.peek(offerId);
       if (!offer || routineOffersInUse.has(offerId)) return routineRefused("offer_gone");
-      // Spec 7, #80 point 4: the offer's own words count as the user's once confirmed on the card, unless drafted after
-      // others' text; words the user changed by hand on Edit are the user's own.
+      // #80 point 6, ruling R6: drafted after others' text, it is saved only from the edit screen, once the user saw and
+      // confirmed the words there; the card's one tap is refused.
+      if (offer.tainted && !opts.reviewed) return routineRefused("needs_review");
+      // Spec 7, #80 point 4: the words the user confirmed are the user's; changed by hand, typed.
       const own = opts.words === undefined || cleanWords(opts.words) === cleanWords(offer.words);
-      const trusted = own
-        ? offer.tainted ? { trust: "untrusted" as const, taintKind: offer.taintKind ?? "web" } : { trust: "confirmed" as const }
-        : { trust: "typed" as const };
+      const trusted = { trust: own ? ("confirmed" as const) : ("typed" as const) };
       routineOffersInUse.add(offerId);
       let routine: Routine;
       try {

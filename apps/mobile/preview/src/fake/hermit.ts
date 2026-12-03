@@ -88,7 +88,7 @@ async function send(_session: string, _text: string, live?: { onToken?(t: string
     ev({ kind: "picked", skill: "propose_routine" });
     ev({ kind: "executed", skill: "propose_routine", ok: true });
     const offer = routineOffers[v === "routine-proposal" ? "ro1" : "ro2"]!;
-    return { kind: "reply", text: L(offer.tainted ? "Armé esta rutina después de leer texto de otras personas. Si la creas, sus palabras no abren nada por sí solas." : "Te propongo esta rutina. No se crea nada hasta que toques Crear.", offer.tainted ? "I drafted this routine after reading other people's text. If you create it, its words unlock nothing on their own." : "Here's the routine I'd set up. Nothing is created until you tap Create."), routineProposal: offer, ...(offer.tainted ? { tainted: true } : {}) };
+    return { kind: "reply", text: L(offer.tainted ? "Armé esta rutina después de leer texto de otras personas, así que no se crea con un toque. Ábrela con Revisar y confírmala antes de guardarla." : "Te propongo esta rutina. No se crea nada hasta que toques Crear.", offer.tainted ? "I drafted this routine after reading other people's text, so it can't be created in one tap. Open it with Review and confirm it before it's saved." : "Here's the routine I'd set up. Nothing is created until you tap Create."), routineProposal: offer, ...(offer.tainted ? { tainted: true } : {}) };
   }
   // HM-CHAT-01: Hermit proposes a bot; the card is drawn by the app from the proposal's fields.
   if (v === "proposal" || v === "proposal-tainted") {
@@ -613,11 +613,12 @@ const botsApi = {
   routines: (botId: string) => Promise.resolve([...(routinesOf[botId] ?? [])]),
   routineProposal: (offerId: string) => routineOffers[offerId],
   // The runtime's rule, kept short: the offer's own words keep its trust, words changed by hand are typed; one use.
-  createRoutine: (offerId: string, opts?: { words?: string }) => {
+  createRoutine: (offerId: string, opts?: { words?: string; reviewed?: boolean }) => {
     const offer = routineOffers[offerId];
     if (!offer) return Promise.resolve<RoutineChange>({ kind: "refused", reason: "offer_gone" });
+    if (offer.tainted && !opts?.reviewed) return Promise.resolve<RoutineChange>({ kind: "refused", reason: "needs_review" });
     const own = opts?.words === undefined || opts.words.trim() === offer.words;
-    const made = routine(`r${++routineN}`, offer.botId, own ? offer.words : opts!.words!.trim(), { trust: own ? (offer.tainted ? "untrusted" : "confirmed") : "typed" });
+    const made = routine(`r${++routineN}`, offer.botId, own ? offer.words : opts!.words!.trim(), { trust: own ? "confirmed" : "typed" });
     (routinesOf[offer.botId] ??= []).push(made);
     delete routineOffers[offerId];
     return Promise.resolve<RoutineChange>({ kind: "done", routine: made });

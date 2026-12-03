@@ -2,7 +2,8 @@
 // Its labels are code's words; the instruction the model wrote sits quoted under "Qué hará", and the rule is code's
 // reading of the words for when, said back with around when it first runs (#83). Create stores it (one use of the
 // offer); Edit opens the bot's routines with the words in the field. A card drafted after the bot read other people's
-// text says so, and its routine is stored untrusted: it runs, but its words unlock nothing.
+// text says so and offers only Review (#80 point 6, ruling R6): nothing is saved until the user confirms the words on
+// the edit screen.
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { View } from "react-native";
@@ -70,8 +71,8 @@ export function RoutineProposalCard({ proposal }: { proposal: RoutineProposalVie
         </View>
       ) : (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: s.sm }}>
-          <Btn label={t("HM-CHAT-01.routine.create")} icon="check" small busy={result.kind === "busy"} disabled={result.kind === "refused" && result.reason === "offer_gone"} onPress={() => void create()} />
-          <Btn label={t("HM-CHAT-01.routine.edit")} icon="pen-line" kind="secondary" small disabled={result.kind === "busy"} onPress={() => routines(proposal.offerId)} />
+          {proposal.tainted ? null : <Btn label={t("HM-CHAT-01.routine.create")} icon="check" small busy={result.kind === "busy"} disabled={result.kind === "refused" && result.reason === "offer_gone"} onPress={() => void create()} />}
+          <Btn label={t(proposal.tainted ? "HM-CHAT-01.routine.review" : "HM-CHAT-01.routine.edit")} icon="pen-line" kind={proposal.tainted ? "primary" : "secondary"} small disabled={result.kind === "busy"} onPress={() => routines(proposal.offerId)} />
         </View>
       )}
     </Card>

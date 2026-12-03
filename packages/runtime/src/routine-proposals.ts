@@ -62,7 +62,7 @@ export function createRoutineProposals(deps: { newId(): string; now(): number; t
  * propose_routine for one attended turn of `botId` (code sets the bot, never the model). It reads the model's words for
  * when in code and ends the turn with code's words in the language of the user's (`say`): the offer, or the question
  * when it couldn't read them (#83 point 5). A session that read others' text, in this turn or before it, makes a
- * tainted offer. `onOffer` hands the card's view to the turn.
+ * tainted offer, whose card offers only Review (#80 point 6). `onOffer` hands the card's view to the turn.
  */
 export function proposeRoutineRuntime(deps: {
   botId: string;

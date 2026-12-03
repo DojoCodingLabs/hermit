@@ -50,8 +50,8 @@ export default function BotSettings() {
   const [routineRefused, setRoutineRefused] = useState<RoutineRefusal>();
   const [testing, setTesting] = useState<string>();
   const [runsOf, setRunsOf] = useState<{ routine: RoutineView; runs: RoutineRun[] }>();
-  // #98: Edit on a routine card: the bot's offer, its words in the field until it is saved. Saved through the offer, so
-  // its own words keep the offer's trust (an untrusted draft stays untrusted); words changed by hand are the user's.
+  // #98: Edit or Review on a routine card: the bot's offer, its words in the field until the user saves them here, which
+  // confirms them (#80 point 6, ruling R6); words changed by hand are typed.
   // Read once: an offer that expires while the field is open is refused as gone, never saved as typed words.
   const [offer, setOffer] = useState<RoutineProposalView>();
   useEffect(() => {
@@ -379,12 +379,13 @@ export default function BotSettings() {
               )}
               {routineRefused ? <Notice text={t(routineRefusalKey(routineRefused))} tone="bad" /> : null}
               <Label style={{ marginTop: 0 }}>{t("HM-BOT-04.routineAdd")}</Label>
+              {offer?.tainted ? <Note icon="triangle-alert" tone="amber" textColor="text" text={t("HM-CHAT-01.routine.tainted")} /> : null}
               <RoutineComposer
                 key={offer?.offerId ?? "new"}
                 preview={(words) => hermit!.bots.previewRoutine(words)}
                 onSave={async (words) => {
                   if (!offer) return routineChange(() => hermit!.bots.addRoutine(bot.id, words));
-                  const saved = await routineChange(() => hermit!.bots.createRoutine(offer.offerId, { words }));
+                  const saved = await routineChange(() => hermit!.bots.createRoutine(offer.offerId, { words, reviewed: true }));
                   if (saved) setOffer(undefined);
                   return saved;
                 }}

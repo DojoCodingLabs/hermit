@@ -210,6 +210,10 @@ export const shots = [
     await page.getByText(/^(Guardar rutina|Save routine)$/).first().scrollIntoViewIfNeeded({ timeout: 5000 });
     await page.waitForTimeout(400);
   } }),
+  core({ id: "HM-BOT-04", name: "HM-BOT-04 Review of a tainted routine proposal: confirm before it's saved (#98)", route: "bot-settings", params: { bot: "b1", routineOffer: "ro2" }, file: "routine-proposal-review", act: async (page) => {
+    await page.getByText(/^(Guardar rutina|Save routine)$/).first().scrollIntoViewIfNeeded({ timeout: 5000 });
+    await page.waitForTimeout(400);
+  } }),
   other({ id: "HM-CHAT-01", name: "HM-CHAT-01 A bot proposal card, drafted after reading outside text (only Review)", route: "chat", variant: "proposal-tainted", params: (lang) => ({ bot: "hermit", say: lang === "en" ? "Set up a bot for that page" : "Arma un bot para esa página" }), wait: 1800, file: "bot-proposal-card-tainted" }),
   core({ id: "HM-CHAT-01", name: "Chat, a kept conversation", route: "index", mockup: "chat-conversation" }),
   core({ id: "HM-CHAT-01", name: "Chat, first run (empty)", route: "index", variant: "empty", mockup: "chat-empty" }),

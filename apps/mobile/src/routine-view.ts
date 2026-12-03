@@ -54,6 +54,8 @@ const REFUSAL_KEYS: Readonly<Record<RoutineRefusal, string>> = {
   busy: "HM-BOT-04.routineTestBusy",
   // #98: a proposal's offer used or expired.
   offer_gone: "HM-CHAT-01.routine.gone",
+  // #98, ruling R6: a tainted proposal is saved only after its review.
+  needs_review: "HM-CHAT-01.routine.tainted",
 };
 
 export const routineRefusalKey = (reason: RoutineRefusal): string => REFUSAL_KEYS[reason];

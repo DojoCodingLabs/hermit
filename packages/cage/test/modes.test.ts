@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { PERMISSION_MODES, type PermissionMode, type ReadKind, type Risk, type SkillGroup, type SkillId, type TaintSource } from "@hermit/core";
 import { holds, inSources, type SkillFacts } from "../src/modes.ts";
-import { decide, defaultRules, loginRules, webTaskRules, withPay, type PolicyRule } from "../src/policy.ts";
+import { decide, defaultRules, isPlainSearchQuery, loginRules, webTaskRules, withPay, type PolicyRule } from "../src/policy.ts";
 import { cage, call, CLEAN, PAY_CALL, REMEMBER_CALL, session, TODAY_CASES, WEB, WEB_PAY_CALL } from "./policy-cases.ts";
 
 interface Turn {
@@ -244,6 +244,29 @@ describe("permission modes in the cage (spec 6.4, 6.4.1)", () => {
     }
     // Don't ask stays unchanged (runs even unscoped or after private reads).
     expect(d("search_web", "network", READ_WEB, { mode: "dont_ask", alone: true, sites: [], reads: ["private"], query: "Cusco trains", destination: DDG })).toEqual(["allow", "mode-dont-ask", "dont_ask", undefined]);
+  });
+
+  test("search alone (#89): operators hidden behind punctuation or written as words never count as plain words", () => {
+    const bypasses = [
+      "trains (site:evil.example)",
+      "trains -site:wikivoyage.org",
+      '"site:evil.example" trains',
+      "trains) OR (cheap flights",
+      "trains AND cheap flights",
+      "trains -cheap",
+      "(intitle:trains)",
+      "trains,site:evil.example",
+    ];
+    for (const query of bypasses) {
+      expect(isPlainSearchQuery(query), query).toBe(false);
+      for (const mode of ["ask", "auto"] as const) {
+        expect(d("search_web", "network", READ_WEB, { mode, alone: true, sites: ["wikivoyage.org"], query, destination: DDG })[3], `${mode} ${query}`).toBe("suggestion");
+      }
+    }
+    // Ordinary words stay plain: a lowercase "or", a hyphen inside a word, a question.
+    for (const query of ["trains or buses to Cusco", "Machu-Picchu train times", "¿Hay tren a Cusco?"]) {
+      expect(isPlainSearchQuery(query), query).toBe(true);
+    }
   });
 
   test("bot taint: a link or search from another bot's text never counts as the user's own words", () => {

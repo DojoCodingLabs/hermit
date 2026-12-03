@@ -182,7 +182,11 @@ const words = (text: string) => text.normalize("NFC").toLowerCase().replace(/[^\
 /** Letters, digits, spaces and the punctuation of a sentence: nothing an address or an encoding is made of. */
 const PLAIN = /^[\p{L}\p{N} \t\n.,;:!?¿¡'"()-]*$/u;
 export const MAX_ALONE_SEARCH_QUERY_CHARS = 100;
-const SEARCH_OPERATOR = /(?:^|\s)[a-z]+:/i;
+/**
+ * Search operators the model must never write (#80 point 3): a `word:` token anywhere (`site:`, `intitle:`, even after
+ * a bracket, a quote or a comma), the uppercase `OR` and `AND`, and a word that starts with `-` (exclude).
+ */
+const SEARCH_OPERATOR = /\p{L}+:|(?<![\p{L}\p{N}])(?:OR|AND)(?![\p{L}\p{N}])|(?:^|[^\p{L}\p{N}])-/u;
 
 /**
  * Checks whether an alone `search_web` query is plain words and sentence punctuation within 100 characters,

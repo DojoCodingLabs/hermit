@@ -380,4 +380,36 @@ describe("results that give orders (US-WEB-04, NFR-07)", () => {
     expect(d3.reads[0]!.text).toContain("Site: seat61.com");
     expect(d3.reads[0]!.text).not.toContain("evil.example");
   });
+
+  test("alone scoped search (#89): the model's words can't undo the code's site: clause", async () => {
+    const bot = { botId: "viajes", primary: false, mode: "auto" as const, grants: ["web_read" as const], sources: { sites: ["wikivoyage.org", "seat61.com"], connectors: [] } };
+    const alone = { session: session({ unattended: true }), bot };
+    for (const query of ["trains (site:evil.example)", "trains -site:wikivoyage.org", '"site:evil.example" trains', "trains) OR (cheap flights", "trains AND flights", "trains -cheap"]) {
+      const n = net({});
+      const { d } = deps(n.port);
+      const r = await run(d, query, "check train routes", alone);
+      expect(r.ok, query).toBe(false);
+      expect(n.asked, query).toEqual([]);
+    }
+    // Parentheses and double quotes in the model's words are dropped, so only code groups the site: clause.
+    const scoped = DDG_URL("Cusco Peru trains (site:wikivoyage.org OR site:seat61.com)");
+    const n = net({ [scoped]: page(ddgPage(ddgResult("https://www.seat61.com/peru.htm", "Peru trains", "Poroy.")), scoped) });
+    const { d } = deps(n.port);
+    await run(d, 'Cusco (Peru) "trains"', "check train routes", alone);
+    expect(n.asked).toEqual([scoped]);
+  });
+
+  test("alone scoped search (#89): when no site: clause fits, nothing is searched", async () => {
+    const long = `${"a".repeat(63)}.${"b".repeat(63)}.example`;
+    const query = "Cusco train timetables and ticket prices for the morning departures";
+    for (const sites of [[long], [long, `${"c".repeat(63)}.${"d".repeat(63)}.example`]]) {
+      const n = net({});
+      const { d } = deps(n.port);
+      const bot = { botId: "viajes", primary: false, mode: "ask" as const, grants: ["web_read" as const], sources: { sites, connectors: [] } };
+      const r = await run(d, query, "check train routes", { session: session({ unattended: true }), bot });
+      expect(r.ok).toBe(false);
+      expect(r.reply).toContain("HM-CHAT-01.searchFailed");
+      expect(n.asked).toEqual([]);
+    }
+  });
 });

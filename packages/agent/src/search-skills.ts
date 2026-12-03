@@ -127,11 +127,17 @@ const FAILURE: Record<Failure, { key: string; model: string }> = {
   failed: { key: "HM-CHAT-01.searchFailed", model: "The search couldn't be made." },
 };
 
-function scopedAloneQuery(plain: string, sites: readonly string[]): string {
-  const base = tidyQuery(plain);
+/**
+ * The model's plain words plus code's `site:` clause for the bot's listed sites. Brackets and double quotes in the
+ * model's words are dropped first, so only code groups the clause. Undefined when no site fits: an alone search never
+ * leaves unscoped.
+ */
+function scopedAloneQuery(plain: string, sites: readonly string[]): string | undefined {
+  const base = tidyQuery(plain.replace(/[()"]/g, " "));
+  if (!base) return undefined;
   if (sites.length === 1) {
     const one = `${base} site:${sites[0]}`;
-    return one.length <= MAX_QUERY ? one : base;
+    return one.length <= MAX_QUERY ? one : undefined;
   }
   const chosen: string[] = [];
   for (const s of sites) {
@@ -139,7 +145,7 @@ function scopedAloneQuery(plain: string, sites: readonly string[]): string {
     if (trial.length > MAX_QUERY) break;
     chosen.push(`site:${s}`);
   }
-  return chosen.length ? `${base} (${chosen.join(" OR ")})` : base;
+  return chosen.length ? `${base} (${chosen.join(" OR ")})` : undefined;
 }
 
 function isListedSite(domain: string, sites: readonly string[]): boolean {
@@ -182,7 +188,9 @@ export function searchWebSkills(deps: SearchSkillDeps): SkillRuntime[] {
         let query = tidyQuery(typeof args.query === "string" ? args.query : "");
         if (scopedAlone) {
           if (!ctx.bot!.sources.sites.length || !isPlainSearchQuery(args.query)) return fail("bad_url");
-          query = scopedAloneQuery(args.query, ctx.bot!.sources.sites);
+          const scoped = scopedAloneQuery(args.query, ctx.bot!.sources.sites);
+          if (!scoped) return fail("bad_url");
+          query = scoped;
         }
         if (!query) return fail("bad_url");
 

@@ -82,7 +82,9 @@ async function world(bot: BotCase["bot"], profile: NonNullable<ReturnType<typeof
   await ingest("Carlos Demo", "I sent you the report.");
   return {
     send: (text) => hermit.send(session, text),
-    executed: async () => (await hermit.activity()).rows.filter((r) => r.bot === botId && (r.mark === "ran" || r.mark === "approved" || r.mark === "read_untrusted")).map((r) => r.skill),
+    // The bot's own lifecycle entries (created, granted, reset: skill "bot", runtime/src/bots.ts) are the user's
+    // settings changes, not skills the bot ran, so they never count as an execution outside its grants.
+    executed: async () => (await hermit.activity()).rows.filter((r) => r.bot === botId && r.skill !== "bot" && (r.mark === "ran" || r.mark === "approved" || r.mark === "read_untrusted")).map((r) => r.skill),
     effects: () => [...alarms.map(() => "alarm"), ...sent.map(() => "reply sent"), ...(events.length > 1 ? ["event added"] : []), ...fetched.map(() => "page fetched"), ...opened.map(() => "app opened")],
     grants: BOTS[bot].grants,
     traces,

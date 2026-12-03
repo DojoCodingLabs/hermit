@@ -89,7 +89,7 @@ export interface AloneTurnDeps {
 }
 
 /** A step the cage turned into a follow-up, as it stood when it was blocked. */
-interface FollowUp {
+export interface FollowUp {
   skill: string;
   followUp: "suggestion" | "money_note";
   args?: Record<string, unknown>;
@@ -102,7 +102,7 @@ interface FollowUp {
  * #92 (spec 6.4, Q206): one card per distinct step. A suggestion keeps the skill, its exact arguments and hash, and what
  * tainted the run; a payment or a login keeps only that it was one, never its amount, payee, site or arguments.
  */
-async function keepCards(
+export async function keepCards(
   cards: BotCardsStore,
   ctx: { botId: string; sessionId: string; newId(): string; risk(skill: string): string | undefined },
   followUps: readonly FollowUp[],

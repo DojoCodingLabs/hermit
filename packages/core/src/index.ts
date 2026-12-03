@@ -45,3 +45,4 @@ export * from "./routine-parse.ts";
 export * from "./routines-store.ts";
 export * from "./bot-cards-store.ts";
 export * from "./bot-days.ts";
+export * from "./groups-store.ts";

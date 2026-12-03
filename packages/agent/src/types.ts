@@ -217,6 +217,12 @@ export interface LoopDeps {
     skill: string; reason: string; followUp?: PolicyDecision["followUp"]; code?: SignedBlockCode;
     args?: Record<string, unknown>; argsHash?: string;
   }): void;
+  /**
+   * #95 (spec 6.1, #84 point 3): a group chat's turn, where no sheet ever opens. A step the cage would ask for is
+   * blocked instead, as a follow-up: a suggestion with its exact arguments, or for money and logins a money note.
+   * Nothing runs; `approvals` is never called.
+   */
+  sheetless?: boolean;
 }
 
 /**

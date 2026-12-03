@@ -1,10 +1,10 @@
 import { cacheKeyFor, type BotPorts, type BotProposalView, type HermitBotsApi, type RunPriority } from "./bot-api.ts";
 import {
-  argsHash, calendarChoice, createA2aStore, createBotCardsStore, createBotDays, createBotsStore, createEventLog, createRoutinesStore, createHostCounter, createMemory, createMessageStore, createReminders, createSessions, createVaultStore, describeNowForModel, loginIndex, migrate,
+  argsHash, calendarChoice, createA2aStore, createGroupsStore, createBotCardsStore, createBotDays, createBotsStore, createEventLog, createRoutinesStore, createHostCounter, createMemory, createMessageStore, createReminders, createSessions, createVaultStore, describeNowForModel, loginIndex, migrate,
   ReminderError, searchProvider, skillId, type SkillId,
   type ApprovalKeyPort, type OneTimeCodePort, type ApprovalOutcome, type ApprovalPort, type CalendarChoice, type CalendarPort, type ContactsPort, type HostCount, type MailRenderContext, type Memory, type MessageStore,
   type IntentLauncherPort, type NotifierPort, type Outcome, type Reminder, type ReplySenderPort, type SearchProvider, type SignerPort, type SqlPort, type StopSignal,
-  type FormKind, type LoginIndexEntry, type TranscriptEntry, type WebFetchPort, type ApprovalRequest, type SessionState, type TaintSource,
+  type FormKind, type LoginIndexEntry, type TranscriptEntry, type WebFetchPort, type ApprovalRequest, type SessionState, type TaintSource, type Msg,
 } from "@hermit/core";
 import { activityDetail, activityRows, chainView, createAuditLog, decide, defaultRules, holds, withPay, type ActivityDetail, type ActivityRow, type ChainView } from "@hermit/cage";
 import { addReads, calendarSkills, extractReadable, intentSkillRuntimes, memorySkills, messageSkills, readWebSkills, reminderSkills, runTurn, searchWebSkills, STOPPED_NOTE, type AnswerWords, type Choice, type PaymentReceipt, type PeopleDeps, type SkillRuntime, type StepEvent, type WebLanguage, type WebPageRecord } from "@hermit/agent";
@@ -33,7 +33,8 @@ import { createRunQueue, queuedEngine, type RunQueue } from "./run-queue.ts";
 import { botMenu, cageFor, roleFor, type BotTurn } from "./bot-turns.ts";
 import { createBotsApi, isModeSetting } from "./bots.ts";
 import { createBotProposals, createBotRuntime } from "./bot-proposals.ts";
-import { runAloneTurn, type AloneTurnInput, type AloneTurnLive, type AloneTurnResult } from "./alone-turns.ts";
+import { keepCards, runAloneTurn, type AloneTurnInput, type AloneTurnLive, type AloneTurnResult, type FollowUp } from "./alone-turns.ts";
+import { createGroups, type MemberOutcome } from "./groups.ts";
 import { createHandoffs, type Handoffs } from "./handoffs.ts";
 import { createBotsWake, type BotsWake } from "./bots-wake.ts";
 import { cardView, reviewCard } from "./suggestion-cards.ts";
@@ -1329,8 +1330,104 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
     thread: async (cardId) => folds.thread(cardId, new Map((await store.list()).map((b) => [b.id, b.name]))),
   };
 
+  /**
+   * #95 (#84 points 3 and 4): one member's answer in a group's chat, the user's own turn at the user's priority, as that
+   * bot: its cage, its menu without the bus or the offers that show cards (a group never holds cards, and a member never
+   * messages another bot from it), its own notes and the shared profile, and its cache key. It reads the group's recent
+   * turns (`history`, others' words already wrapped as theirs) and takes their `bot` taint into the group's chat. No sheet
+   * opens: what would ask becomes a card in the bot's own chat, and money and logins the note.
+   */
+  const GROUP_OFF = new Set<string>(["message_bot", "reply_to_bot", "create_bot", "connect_service"]);
+  const runMember = async (input: { sessionId: string; botId: string; text: string; history: Msg[]; taint: TaintSource[] }): Promise<MemberOutcome> => {
+    const { sessionId, botId, text } = input;
+    if (clearing.has(botId)) throw new ClearingError();
+    const release = queue.hold("user");
+    const unmark = markRunning(botId, sessionId);
+    try {
+      const base = await turnFor(botId);
+      const cage = { ...base.cage, bus: false };
+      const turn: BotTurn = { ...base, cage, menu: base.menu.filter((d) => !GROUP_OFF.has(d.id)), reachable: [] };
+      const group = await sessions.load(sessionId);
+      if (!group) throw new Error(`No session ${sessionId}.`);
+      const taintBefore = group.taint.length;
+      const session: SessionState = { id: sessionId, taint: [...group.taint, ...input.taint], unattended: false, botId };
+      addReads(session, turn.profileReads);
+      const engine = engineAt("user");
+      const held = (def: SkillDef, source?: string) => !GROUP_OFF.has(def.id) && holds(cage, { id: def.id, group: def.group, source });
+      const provider = ports.web ? searchProvider(await settings.get("search.provider")) : undefined;
+      const peopleDeps = holds(cage, { group: "contacts" }) ? people() : undefined;
+      const extra = await extraForTurn(text, held);
+      const mcpSkills = extra.flatMap((x) => (x.mcp ? [x.mcp] : []));
+      const connSkills = extra.flatMap((x) => (x.connector ? [x.connector] : []));
+      const followUps: FollowUp[] = [];
+      const result = await runTurn({ session, messages: input.history }, text, {
+        model: portFor(turn, engine, extra.map((x) => (x.mcp ?? x.connector)!.def)),
+        skills: [
+          ...skills({ engine, notes: memory.forBot(botId), onPage: () => {}, provider }),
+          ...mcpRuntimes(mcpSkills, { engine, language: webLanguage(text) }),
+          ...connectorRuntimes(connSkills),
+          ...(payments ? [await payments.runtime()] : []),
+        ].filter((r) => held(r.def, r.source)),
+        bot: cage,
+        prefixCacheKey: turn.cacheKey,
+        rules: payments ? withPay(defaultRules()) : defaultRules(),
+        approvals: NO_APPROVALS,
+        sheetless: true,
+        audit,
+        render: async () => renderFor(provider),
+        now: ports.now,
+        timeZone: ports.timeZone(),
+        newId: ports.newId,
+        ...(peopleDeps ? { people: peopleDeps } : {}),
+        onBlocked: (e) => {
+          if (!e.followUp) return;
+          const taintKind = session.taint.at(-1)?.kind;
+          followUps.push({
+            skill: e.skill, followUp: e.followUp, ...(e.args && e.argsHash ? { args: e.args, argsHash: e.argsHash } : {}),
+            ...(taintKind ? { taintKind } : {}), reads: [...(session.reads ?? [])],
+          });
+        },
+      });
+      for (const t of session.taint.slice(taintBefore)) await sessions.markTainted(sessionId, t);
+      for (const e of result.events) {
+        if (e.kind === "blocked") await events.record({ name: "EVT-CAGE-01", sessionId, props: { skill: e.skill } });
+      }
+      // The cards go to the bot's own chat (its latest, or a new one), never the group's.
+      if (followUps.length) {
+        const chat = (await sessions.latest(botId)) ?? (await sessions.start({ id: ports.newId(), attended: true, botId })).id;
+        const risks = new Map(menu.map((d) => [d.id as string, d.risk as string]));
+        await keepCards(cardsStore, { botId, sessionId: chat, newId: ports.newId, risk: (skill) => risks.get(skill) }, followUps);
+      }
+      const reply = result.kind === "final" ? { text: result.text, ...(result.cut ? { cut: true } : {}) } : result.kind === "needs_user" ? { text: result.question } : undefined;
+      return {
+        ...(reply ? { reply } : {}),
+        suggested: followUps.some((f) => f.followUp === "suggestion" && f.args !== undefined),
+        noted: followUps.some((f) => f.followUp === "money_note"),
+        untrusted: session.taint.length > 0,
+      };
+    } finally {
+      unmark();
+      release();
+    }
+  };
+  const groups = createGroups({
+    groups: createGroupsStore(sql, ports.now),
+    bots: store,
+    sessions,
+    menu: () => menu.filter((d) => !GROUP_OFF.has(d.id)),
+    holds: (bot) => {
+      const cage = cageFor(bot, "ask");
+      return (def) => holds(cage, { id: def.id, group: def.group });
+    },
+    clock: () => ({ now: ports.now(), timeZone: ports.timeZone() }),
+    runMember,
+    newId: ports.newId,
+    now: ports.now,
+  });
+
   const api: Hermit = {
     messages,
+    groups,
     bots: botsApi.bots,
     modes: botsApi.modes,
     cards,
@@ -1419,7 +1516,9 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
       const approvals: ApprovalPort = {
         async request(req, stop) {
           await events.record({ name: "EVT-APPR-01", sessionId, props: { skill: req.call.skill, biometric: req.requireBiometric, tainted: Boolean(req.taintWarning) } });
-          const out = await (stop ? ports.approvals.request(req, stop) : ports.approvals.request(req));
+          // #95 (EC-BOT-13): a bot's sheet names it, since it may open over another screen once the user has left its chat.
+          const named = turn.bot.primary ? req : { ...req, bot: { id: turn.bot.id, name: turn.bot.name } };
+          const out = await (stop ? ports.approvals.request(named, stop) : ports.approvals.request(named));
           approvalsSeen.push({ outcome: out.kind });
           await events.record({ name: "EVT-APPR-02", sessionId, props: { skill: req.call.skill, outcome: out.kind } });
           return out;

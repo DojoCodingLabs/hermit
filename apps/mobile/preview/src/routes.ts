@@ -11,6 +11,8 @@ import S_briefing from "../../src/app/briefing";
 import S_browser from "../../src/app/browser";
 import S_calendar from "../../src/app/calendar";
 import S_chat from "../../src/app/chat";
+import S_group from "../../src/app/group";
+import S_group_new from "../../src/app/group-new";
 import S_connect from "../../src/app/connect";
 import S_delete from "../../src/app/delete";
 import S_device_lab from "../../src/app/device-lab";
@@ -72,6 +74,8 @@ export const routes = {
   "download": S_download,
   "eval": S_eval,
   "fill": S_fill,
+  "group": S_group,
+  "group-new": S_group_new,
   "index": S_index,
   "language": S_language,
   "mcp": S_mcp,

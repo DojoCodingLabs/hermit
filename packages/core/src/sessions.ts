@@ -14,8 +14,9 @@ export interface StoredTurn {
   /**
    * Set on the assistant message the chat showed as the turn's answer, so a restart can show it again. Q155: "cut" is
    * a reply that stopped at its token cap, "stopped" one the user stopped while it was written; both still say so.
+   * #95: "line" is a group chat's code-written line, a system turn no model reads.
    */
-  outcome?: "reply" | "question" | "cut" | "stopped";
+  outcome?: "reply" | "question" | "cut" | "stopped" | "line";
   at: number;
 }
 
@@ -40,7 +41,10 @@ export interface Sessions {
   /** `botId` is Hermit's when absent. */
   start(opts: { id: string; attended: boolean; botId?: string }): Promise<SessionState>;
   load(id: string): Promise<SessionState | undefined>;
-  addTurn(sessionId: string, turn: Omit<StoredTurn, "at"> & { at?: number }): Promise<void>;
+  /** `botId`: in a group's chat (#95), the member that answered or whose code-written line it is. */
+  addTurn(sessionId: string, turn: Omit<StoredTurn, "at"> & { at?: number; botId?: string }): Promise<void>;
+  /** #95: a group chat's newest `limit` turns, oldest first, each with the member it belongs to (none for the user's). */
+  groupTurns(sessionId: string, limit?: number): Promise<GroupTurn[]>;
   markTainted(sessionId: string, source: TaintSource): Promise<SessionState>;
   /** Oldest first, as model messages. Untrusted turns keep their flag. */
   history(sessionId: string, limit?: number): Promise<Msg[]>;
@@ -60,6 +64,9 @@ export interface Sessions {
    */
   extendReply(sessionId: string, id: number, text: string, outcome: "reply" | "cut" | "stopped"): Promise<void>;
 }
+
+/** #95: one turn of a group's chat. `line`: a code-written line, stored as its code and the bots it names. */
+export interface GroupTurn { id: number; role: Msg["role"]; text: string; untrusted: boolean; outcome?: string; botId?: string; at: number }
 
 interface SessionRow { id: string; attended: number; tainted: number; started_at: number; bot_id: string }
 
@@ -91,8 +98,8 @@ export function createSessions(sql: SqlPort, now: () => number = Date.now): Sess
       return s;
     },
     async addTurn(sessionId, t) {
-      await sql.exec("INSERT INTO chat_turns (session_id, role, text, untrusted, outcome, at) VALUES (?, ?, ?, ?, ?, ?)", [
-        sessionId, t.role, t.text, t.untrusted ? 1 : 0, t.outcome ?? null, t.at ?? now(),
+      await sql.exec("INSERT INTO chat_turns (session_id, role, text, untrusted, outcome, at, bot_id) VALUES (?, ?, ?, ?, ?, ?, ?)", [
+        sessionId, t.role, t.text, t.untrusted ? 1 : 0, t.outcome ?? null, t.at ?? now(), t.botId ?? null,
       ]);
       // The first user words name the chat, once; a turn with no words leaves it untitled for the next one.
       const title = t.role === "user" ? quoteSafe(t.text, 60) : "";
@@ -118,10 +125,20 @@ export function createSessions(sql: SqlPort, now: () => number = Date.now): Sess
       );
       return rows.map((r) => (r.untrusted ? { role: r.role, content: r.text, untrusted: true } : { role: r.role, content: r.text }));
     },
+    async groupTurns(sessionId, limit = 40) {
+      const rows = await sql.query<{ id: number; role: Msg["role"]; text: string; untrusted: number; outcome: string | null; bot_id: string | null; at: number }>(
+        "SELECT id, role, text, untrusted, outcome, bot_id, at FROM chat_turns WHERE session_id = ? ORDER BY at DESC, id DESC LIMIT ?",
+        [sessionId, limit],
+      );
+      return rows.reverse().map((r) => ({
+        id: r.id, role: r.role, text: r.text, untrusted: r.untrusted === 1, at: r.at,
+        ...(r.outcome !== null ? { outcome: r.outcome } : {}), ...(r.bot_id !== null ? { botId: r.bot_id } : {}),
+      }));
+    },
     async latest(botId = HERMIT_BOT_ID) {
       const [row] = await sql.query<{ id: string }>(
         `SELECT s.id FROM sessions s LEFT JOIN chat_turns t ON t.session_id = s.id
-         WHERE s.bot_id = ? AND s.attended = 1 GROUP BY s.id ORDER BY ${ACTIVITY} DESC, s.rowid DESC LIMIT 1`,
+         WHERE s.bot_id = ? AND s.attended = 1 AND s.group_id IS NULL GROUP BY s.id ORDER BY ${ACTIVITY} DESC, s.rowid DESC LIMIT 1`,
         [botId],
       );
       return row?.id;
@@ -129,7 +146,7 @@ export function createSessions(sql: SqlPort, now: () => number = Date.now): Sess
     async chats(botId) {
       const rows = await sql.query<{ id: string; title: string | null; started_at: number; last_at: number }>(
         `SELECT s.id, s.title, s.started_at, ${ACTIVITY} AS last_at FROM sessions s LEFT JOIN chat_turns t ON t.session_id = s.id
-         WHERE s.bot_id = ? AND s.attended = 1 GROUP BY s.id ORDER BY last_at DESC, s.rowid DESC`,
+         WHERE s.bot_id = ? AND s.attended = 1 AND s.group_id IS NULL GROUP BY s.id ORDER BY last_at DESC, s.rowid DESC`,
         [botId],
       );
       return rows.map((r) => ({ id: r.id, ...(r.title ? { title: r.title } : {}), startedAt: r.started_at, lastAt: r.last_at }));

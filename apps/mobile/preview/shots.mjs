@@ -105,6 +105,27 @@ export const shots = [
     await page.getByText(/^(Chats anteriores|Older chats)$/).first().click({ timeout: 5000 });
     await page.waitForTimeout(600);
   } }),
+  // HM-BOT-05 (#95): a group chat (code's lines for who wasn't asked, an OK waiting in a bot's chat, and "name one"), its
+  // first look, one left with fewer than 2 bots, the @ suggestions, the member picker, and the roster's group rows.
+  core({ id: "HM-BOT-05", name: "HM-BOT-05 Group chat", route: "group", params: { id: "g1" }, file: "bot-group" }),
+  core({ id: "HM-BOT-05", name: "HM-BOT-05 Group chat, nothing said yet", route: "group", variant: "group-empty", params: { id: "g1" }, file: "bot-group-empty" }),
+  core({ id: "HM-BOT-05", name: "HM-BOT-05 Group chat, @ offers the members", route: "group", params: { id: "g1" }, file: "bot-group-mention", act: async (page) => {
+    await page.getByLabel(/^(Escribe al grupo|Write to the group)/).first().fill("@");
+    await page.waitForTimeout(500);
+  } }),
+  core({ id: "HM-BOT-05", name: "HM-BOT-05 Group left with fewer than 2 bots", route: "group", params: { id: "g2" }, file: "bot-group-toofew" }),
+  core({ id: "HM-BOT-05", name: "HM-BOT-05 Member picker", route: "group-new", file: "bot-group-new", act: async (page) => {
+    for (const name of ["Precios", "Recetas"]) await page.getByRole("checkbox", { name }).first().click({ timeout: 5000 });
+    await page.waitForTimeout(400);
+  } }),
+  core({ id: "HM-BOT-01", name: "HM-BOT-01 Roster with group chats", route: "index", file: "bot-roster-groups", act: async (page) => {
+    await page.getByText(/^(Grupos|Groups)$/).first().scrollIntoViewIfNeeded({ timeout: 5000 });
+    await page.waitForTimeout(400);
+  } }),
+  core({ id: "HM-BOT-01", name: "HM-BOT-01 The create action: a bot or a group", route: "index", file: "bot-roster-create", act: async (page) => {
+    await page.getByLabel(/^(Crear un bot|Create a bot)$/).first().click({ timeout: 5000 });
+    await page.waitForTimeout(700);
+  } }),
   // HM-BOT-03, HM-BOT-04, HM-CHAT-01: a new bot, a bot's settings, and Hermit's proposal card in the chat.
   core({ id: "HM-BOT-03", name: "HM-BOT-03 New bot, templates", route: "bot-new", file: "bot-new-templates" }),
   other({ id: "HM-BOT-03", name: "HM-BOT-03 New bot, a template filled in", route: "bot-new", file: "bot-new-template-form", act: tap(/^(Viajes|Travel)$/) }),

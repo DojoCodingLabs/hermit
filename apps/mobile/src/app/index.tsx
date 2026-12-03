@@ -7,20 +7,22 @@ import { Redirect, useFocusEffect, useLocalSearchParams, useRouter } from "expo-
 import { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { HERMIT_BOT_ID } from "@hermit/core";
-import type { BotRefusal, Roster, RosterRow } from "@hermit/runtime";
+import type { BotRefusal, GroupView, Roster, RosterRow } from "@hermit/runtime";
 import { BotAvatar } from "../components/BotAvatar";
 import { Icon } from "../components/Icon";
-import { Chip, Failed, Group, IconBtn, Loading, Note, Page, Row, SearchField, T, TitleLine } from "../components/kit";
+import { Chip, Failed, Group, IconBtn, Label, Loading, Note, Page, Row, SearchField, T, TitleLine } from "../components/kit";
 import { MenuSheet } from "../components/MenuSheet";
 import { SheetModal } from "../components/Sheet";
 import { useHermit } from "../hermit-context";
 import { currentLocale, t } from "../i18n";
 import { when } from "../format";
 import { modeChip, rowLine, rowSpoken, rowTime, unreadBadge } from "../roster-view";
+import { groupRowLine } from "../group-view";
+import { GroupFaces } from "../components/GroupFaces";
 import { s } from "../theme";
 import { usePalette } from "../use-palette";
 
-type View_ = { kind: "loading" } | { kind: "error" } | { kind: "ready"; roster: Roster };
+type View_ = { kind: "loading" } | { kind: "error" } | { kind: "ready"; roster: Roster; groups: GroupView[] };
 
 const said = (at: number) => {
   const w = when(at, Date.now(), currentLocale());
@@ -39,6 +41,7 @@ export default function RosterScreen() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [acting, setActing] = useState<RosterRow>();
   const [refused, setRefused] = useState<BotRefusal>();
+  const [creating, setCreating] = useState(false);
 
   // Only the newest request may write the screen (typing fires one per keystroke).
   const ticket = useRef(0);
@@ -46,8 +49,9 @@ export default function RosterScreen() {
     if (!hermit) return;
     const mine = ++ticket.current;
     try {
-      const roster = await hermit.bots.roster(q.trim() ? { query: q.trim() } : undefined);
-      if (mine === ticket.current) setView({ kind: "ready", roster });
+      const opts = q.trim() ? { query: q.trim() } : undefined;
+      const [roster, groups] = await Promise.all([hermit.bots.roster(opts), hermit.groups.list(opts)]);
+      if (mine === ticket.current) setView({ kind: "ready", roster, groups });
     } catch {
       if (mine === ticket.current) setView((v) => (v.kind === "ready" ? v : { kind: "error" }));
     }
@@ -86,6 +90,9 @@ export default function RosterScreen() {
   const open = (row: RosterRow) => router.push({ pathname: "/chat", params: { bot: row.bot.id } });
   const listed = view.kind === "ready" ? view.roster.rows : [];
   const hidden = view.kind === "ready" ? view.roster.hidden : [];
+  const groups = view.kind === "ready" ? view.groups : [];
+  const everyBot = [...listed, ...hidden].map((r) => r.bot);
+  const nameOf = (id: string) => everyBot.find((b) => b.id === id)?.name;
   const q = query.trim();
 
   const rowOf = (row: RosterRow) => {
@@ -128,7 +135,7 @@ export default function RosterScreen() {
   const bar = (
     <View style={{ flexDirection: "row", alignItems: "center" }}>
       <IconBtn icon="search" label={searching ? t("HM-BOT-01.searchClose") : t("HM-BOT-01.searchOpen")} onPress={() => { setSearching((on) => !on); setQuery(""); void load(""); }} />
-      <IconBtn icon="plus" label={t("HM-BOT-01.add")} onPress={() => router.push("/bot-new")} />
+      <IconBtn icon="plus" label={t("HM-BOT-01.add")} onPress={() => setCreating(true)} />
       <IconBtn icon="menu" label={t("HM-CHAT-01.menuA11y")} onPress={() => setMenuOpen(true)} />
     </View>
   );
@@ -141,6 +148,13 @@ export default function RosterScreen() {
   const overlays = (
     <>
       <MenuSheet open={menuOpen} onClose={() => setMenuOpen(false)} />
+      {/* The create action: a bot, or a group of 2 to 6 of them (HM-BOT-05). */}
+      <SheetModal visible={creating} onClose={() => setCreating(false)} dismissable closeLabel={t("HM-CHAT-01.menuClose")}>
+        <Group>
+          <Row icon="plus" title={t("HM-BOT-01.add")} chevron role="link" onPress={() => { setCreating(false); router.push("/bot-new"); }} />
+          <Row icon="message-square" title={t("HM-BOT-05.new")} chevron role="link" onPress={() => { setCreating(false); router.push("/group-new"); }} />
+        </Group>
+      </SheetModal>
       <SheetModal visible={!!acting} onClose={() => setActing(undefined)} dismissable closeLabel={t("HM-CHAT-01.menuClose")}>
         {acting ? (
           <>
@@ -203,7 +217,7 @@ export default function RosterScreen() {
               {searching ? <SearchField label={t("HM-BOT-01.search")} value={query} onChange={(v) => { setQuery(v); void load(v); }} /> : null}
             </View>
           ),
-          empty: q && !hidden.length ? <T v="body" color="soft" center style={{ marginTop: s.xl }}>{t("HM-BOT-01.noMatch", { query: q })}</T> : undefined,
+          empty: q && !hidden.length && !groups.length ? <T v="body" color="soft" center style={{ marginTop: s.xl }}>{t("HM-BOT-01.noMatch", { query: q })}</T> : undefined,
           bottom: (
             <View style={{ marginTop: s.xl, gap: s.lg }}>
               {hidden.length ? (
@@ -221,6 +235,28 @@ export default function RosterScreen() {
                   />
                   {hiddenOpen || q ? hidden.map(rowOf) : null}
                 </Group>
+              ) : null}
+              {groups.length ? (
+                <View>
+                  <Label style={{ marginTop: 0 }}>{t("HM-BOT-01.groups")}</Label>
+                  <Group>
+                    {groups.map((g) => {
+                      const line = groupRowLine(g.preview, nameOf);
+                      const preview = t(line.key, line.vars);
+                      const time = g.preview ? said(g.lastAt) : "";
+                      return (
+                        <Row
+                          key={g.id}
+                          leading={<View style={{ width: 48, alignItems: "flex-start" }}><GroupFaces members={g.members.slice(0, 2)} size={28} dark={p.dark} /></View>}
+                          title={<TitleLine title={t("HM-BOT-05.title", { name: g.name })} lines={1} {...(time ? { aside: time } : {})} />}
+                          sub={<T v="small" color="soft" lines={1}>{g.tooFew ? t("HM-BOT-05.tooFew") : preview}</T>}
+                          a11y={[t("HM-BOT-01.groupA11y", { name: g.name, names: g.members.map((m) => m.name).join(", ") }), g.tooFew ? t("HM-BOT-05.tooFew") : preview, time].filter(Boolean).join(", ")}
+                          onPress={() => router.push({ pathname: "/group", params: { id: g.id } })}
+                        />
+                      );
+                    })}
+                  </Group>
+                </View>
               ) : null}
               {listed.length === 1 && !q && !hidden.length ? (
                 <Group>

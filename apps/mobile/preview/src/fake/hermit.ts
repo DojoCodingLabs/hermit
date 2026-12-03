@@ -2,7 +2,7 @@
 // no database, model or network. `scene.variant` picks a state where one screen has several (locked vault, empty list).
 import { DEFAULT_SPENDING_CAPS, HERMIT_BOT_ID, MAX_BOTS, MAX_BOT_NAME_CHARS, MAX_PINS, MAX_ROLE_CHARS, SKILL_GROUPS, nextRun, normalizeSite, parseRoutine, usdt, WALLET_NETWORK, type Bot, type Money, type PermissionMode, type RoutineRun } from "@hermit/core";
 import type { Recipe } from "@hermit/core";
-import { stepWords, typedWordOk, type BotCardView, type BotChange, type HandoffFoldView, type HandoffThreadView, type PostedResultView, type ResultRead, type BotProposalView, type BotRefusal, type NewBot, type RosterRow, type RoutineChange, type RoutinePreview, type RoutineView, type WebTaskState } from "@hermit/runtime";
+import { stepWords, typedWordOk, type BotCardView, type BotChange, type HandoffFoldView, type HandoffThreadView, type PostedResultView, type ResultRead, type BotProposalView, type BotRefusal, type GroupEntry, type GroupView, type NewBot, type RosterRow, type RoutineChange, type RoutinePreview, type RoutineView, type WebTaskState } from "@hermit/runtime";
 import { scene } from "../scene";
 import { fakeMailSend, fakeMailTurn, fakeSignIn } from "./mail";
 
@@ -710,9 +710,43 @@ const handoffsApi = {
   run: (_botId: string) => Promise.resolve(),
 };
 
+// --- Group chats (HM-BOT-05, #95): "Vacaciones" with Hermit, Precios and Recetas, and "Compras" left with one bot. ---------
+const members = (ids: string[]) => ids.flatMap((id) => allBots.filter((b) => b.id === id));
+const groupEntries: GroupEntry[] = v === "group-empty" ? [] : [
+  { kind: "user", text: L("@Precios ¿cuánto cuesta el vuelo a Cusco en mayo?", "@Precios how much is the flight to Cusco in May?"), at: now - 40 * min },
+  { kind: "reply", botId: "b1", text: L("El más barato que vi sale a 189 USD ida y vuelta, el 12 de mayo.", "The cheapest I saw is 189 USD round trip, on May 12."), at: now - 39 * min },
+  { kind: "user", text: L("@Recetas y @Hermit, ¿qué llevamos para el viaje? Y Precios, avísale a Ana", "@Recetas and @Hermit, what do we pack for the trip? And Precios, let Ana know"), at: now - 20 * min },
+  { kind: "reply", botId: "b3", text: L("Para el camino: pan de banano y frutos secos. Te dejo la receta en mi chat.", "For the road: banana bread and nuts. The recipe is in my chat."), at: now - 19 * min },
+  { kind: "reply", botId: HERMIT_BOT_ID, text: L("Abrigo, protector solar y las pastillas para la altura.", "A coat, sunscreen and the altitude pills."), at: now - 18 * min },
+  { kind: "line", line: "notAsked", botIds: ["b1"], at: now - 18 * min },
+  { kind: "user", text: L("@Precios dile a Ana que ya vi el vuelo", "@Precios tell Ana I found the flight"), at: now - 5 * min },
+  { kind: "line", line: "askedInChat", botIds: ["b1"], at: now - 4 * min },
+  { kind: "user", text: L("hola a todos", "hi everyone"), at: now - 2 * min },
+  { kind: "line", line: "nameOne", botIds: [], at: now - 2 * min },
+];
+const fakeGroups: GroupView[] = v === "empty" ? [] : [
+  {
+    id: "g1", name: L("Vacaciones", "Holidays"), members: members([HERMIT_BOT_ID, "b1", "b3"]), sessionId: "s-g1", tooFew: false, tainted: true,
+    lastAt: now - 2 * min, preview: { who: "user", text: L("hola a todos", "hi everyone") },
+  },
+  { id: "g2", name: L("Compras", "Shopping"), members: members(["b2"]), sessionId: "s-g2", tooFew: true, tainted: false, lastAt: now - 3 * day },
+];
+const groupsApi = {
+  list: (opts?: { query?: string }) => Promise.resolve(fakeGroups.filter((g) => !opts?.query || g.name.toLowerCase().includes(opts.query.toLowerCase()))),
+  get: (id: string) => Promise.resolve(fakeGroups.find((g) => g.id === id)),
+  create: ok({ kind: "refused", reason: "too_few" }),
+  remove: ok(true),
+  transcript: (id: string) => Promise.resolve(id === "g1" ? groupEntries : []),
+  send: (_id: string, _text: string, live?: { onEvent?(e: { kind: "answering"; botId: string }): void }) => {
+    live?.onEvent?.({ kind: "answering", botId: "b1" });
+    return new Promise(() => {});
+  },
+};
+
 export const fakeHermit = {
   init: ok(undefined),
   bots: botsApi,
+  groups: groupsApi,
   modes: modesApi,
   handoffs: handoffsApi,
   cards: cardsApi,

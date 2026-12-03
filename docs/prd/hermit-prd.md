@@ -1447,7 +1447,7 @@ Goal: several specialized bots that the user sees like contacts, with Hermit as 
 - **As a** user, **I want** each bot to answer in its own role, **so that** a travel planner talks like a travel planner and nothing more.
 - **Priority:** M · **Release:** V1 · **Wave:** B1 · **Screens:** HM-BOT-02
 - **Acceptance criteria:**
-  - Each bot has one main chat with its own history; "New chat" starts a fresh one and the older chats stay in a list; leaving a chat stops its turn (EC-BOT-11).
+  - Each bot has one main chat with its own history; "New chat" starts a fresh one and the older chats stay in a list; leaving a chat lets the user's turn run on, and a sheet it needs opens over any screen naming the bot (EC-BOT-11, EC-BOT-13; amended 2026-12-02).
   - The bot's role is in its prompt, and it uses only the skill groups it holds. A request that only a withheld skill could do is answered by code ("No tengo permiso para ..."), never by the model (FR-BOT-03).
   - A bot reads its own notes plus the shared profile. Its prompt cache is its own (FR-BOT-06).
 
@@ -1524,7 +1524,11 @@ Goal: several specialized bots that the user sees like contacts, with Hermit as 
 - **As a** user, **I want** to talk to several bots in one chat, **so that** they answer me together.
 - **Priority:** C · **Release:** V1 · **Wave:** B2 · **Screens:** HM-BOT-05
 - **Acceptance criteria:**
-  - Deferred to wave B2. The user and 2 to 6 bots; `@` names one; approvals, logins and drafts never appear in a group.
+  - The user and 2 to 6 bots, Hermit included or not, made from the roster's create action; the roster lists group chats after the bots (HM-BOT-01).
+  - The bots named with `@` or by name answer, the first two in order, and a code-written line lists the rest; with no name, the one member the router's hints match by its grants answers, else code asks the user to name one (EC-BOT-16, decided 2026-12-02).
+  - Each answer is that bot's own turn in the queue, with its permissions, notes and the shared profile, never another member's notes; other members' messages reach it only as another bot's words. A bot's message never starts a turn.
+  - Approvals, logins and drafts never appear in a group: a step that needs the sheet waits as a card in that bot's own chat, and a payment or a login as the note, with a code-written line in the group (EC-BOT-17).
+  - A group left with fewer than 2 bots says so and starts no turn (EC-BOT-15).
 
 ### US-BOT-13: Ask Hermit what's new
 - **As a** user, **I want** to ask "¿qué hay de nuevo?", **so that** Hermit reports what my bots did.

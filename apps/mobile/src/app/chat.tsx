@@ -12,7 +12,6 @@ import { chatReducer, continuable, initialChat, inputControl, replyBlocks, spoke
 type Reply = Extract<ChatItem, { kind: "assistant" }>;
 type PaymentReceipt = NonNullable<Reply["receipt"]>;
 import { useAppLock } from "../app-lock";
-import { ApprovalSheet } from "../components/ApprovalSheet";
 import { BotAvatar } from "../components/BotAvatar";
 import { BotCards } from "../components/BotCards";
 import { ResultCards } from "../components/ResultCards";
@@ -238,8 +237,8 @@ function Chat({ botId }: { botId: string }) {
     dispatch({ type: "stop" });
     turn.current.abort();
   }, []);
-  // Leaving the chat mid-turn stops the turn, so nothing is left waiting (EC-CHAT-06).
-  useEffect(() => () => turn.current?.abort(), []);
+  // #95 (EC-BOT-11): leaving the chat mid-turn doesn't stop the turn. It runs on in the runtime, a sheet it needs opens
+  // over any screen naming the bot (the root layout's), and the chat reads the conversation again on its return.
 
   // Motion: a sent message and a finished answer ease the list into its new shape; new bubbles rise in (Bubble).
   const motion = useMotion();
@@ -477,7 +476,6 @@ function Chat({ botId }: { botId: string }) {
           </View>
         </View>
       </KeyboardAvoidingView>
-      <ApprovalSheet />
       <HandoffThreadSheet thread={thread} onClose={() => setThread(undefined)} />
       <ChatMenuSheet
         open={menuOpen}

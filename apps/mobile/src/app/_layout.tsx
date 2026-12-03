@@ -1,6 +1,7 @@
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { applyBiometricName } from "../adapters/fingerprint";
+import { ApprovalSheet } from "../components/ApprovalSheet";
 import { AppLockProvider } from "../app-lock";
 import { useDisplaySync } from "../display-settings";
 import { HermitProvider } from "../hermit-context";
@@ -36,6 +37,9 @@ export default function RootLayout() {
           <Stack.Screen name="chat" options={{ headerShown: false }} />
           <Stack.Screen name="bot-new" options={{ headerShown: false }} />
           <Stack.Screen name="bot-settings" options={{ headerShown: false }} />
+          {/* HM-BOT-05: a group chat, and the member picker for a new one. */}
+          <Stack.Screen name="group" options={{ headerShown: false }} />
+          <Stack.Screen name="group-new" options={{ headerShown: false }} />
           <Stack.Screen name="welcome" options={{ headerShown: false }} />
           <Stack.Screen name="language" options={{ headerShown: false }} />
           <Stack.Screen name="download" options={{ headerShown: false }} />
@@ -89,6 +93,9 @@ export default function RootLayout() {
           <Stack.Screen name="wallet-debug" options={{ title: t("HM-DEV-02.title"), headerShown: false }} />
           <Stack.Screen name="eval" options={{ title: t("HM-DEV-03.title"), headerShown: false }} />
         </Stack>
+        {/* One approval sheet for the whole app: a turn that runs on after its chat is left (EC-BOT-11) asks over any
+            screen, and the sheet names the bot (EC-BOT-13). */}
+        <ApprovalSheet />
       </AppLockProvider>
     </HermitProvider>
   );

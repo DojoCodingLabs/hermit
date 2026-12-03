@@ -178,6 +178,8 @@ export function ApprovalSheet() {
           your OK" on one line), the question, and for a payment the amount. The fields under it read left to right. */}
       <View style={{ alignItems: "center", paddingTop: s.xs }}>
         <NeedsOk label={t("HM-APPR-01.needsOk")} center />
+        {/* #95 (EC-BOT-13): a bot's sheet names it, since it may open over another screen once the user left its chat. */}
+        {req.bot ? <T v="footnoteStrong" color="soft" center>{t("HM-APPR-01.forBot", { name: req.bot.name })}</T> : null}
         <T v="title" role="header" center>{t(title.key, title.vars)}</T>
         {pay?.amount ? <AmountHero amount={pay.amount} /> : null}
       </View>

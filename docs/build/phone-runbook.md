@@ -704,7 +704,7 @@ Gate (PDR-029, PDR-031, `docs/superpowers/plans/2026-11-25-multi-bot-wave-1.md`)
 - [ ] **T1** Ask Recetas to "enviar un correo a Ana Prueba" with mail send off, then turn it on in its settings (the fingerprint asks) and ask again. **Pass:** the first time is code's refusal, no sheet and nothing sent; after the grant, the normal approval sheet shows the real recipient. **See:** the chat, HM-APPR-01. (EC-BOT-10)
 - [ ] **T1** The eval pass of Task 19, said in the three synthetic bots on the S26: its role-following and grant-refusal cases. **Pass:** every refusal is code's answer, Activity shows no skill outside a bot's grants, and role following reaches 85%; copy the numbers into `docs/build/multi-bot-w1-eval/README.md`. **See:** `hermit://eval`; `docs/build/multi-bot-w1-eval/README.md`.
 - [ ] The menu. In Viajes open the avatar, then the chat's menu. **Pass:** the avatar opens Bot settings; the menu lists New chat once something was said, Older chats once there is one, Bot settings and Clear conversation; New chat keeps the old one under Older chats. **See:** HM-BOT-02. (US-BOT-02)
-- [ ] Leave a chat mid-turn. Ask a long question in Recetas and press Back before it ends. **Pass:** the turn stops; on return the chat shows it stopped, never a frozen status line. **See:** the chat. (EC-BOT-11)
+- [ ] Leave a chat mid-turn. Ask Respuestas (messages read and reply) to "dile a Ana Prueba que sí voy" and press Back before the sheet opens. **Pass:** the turn runs on; its sheet opens over the roster with "Lo pide Respuestas" above the title; back in the chat, the answer is there. **See:** the sheet, the chat. (EC-BOT-11, EC-BOT-13)
 
 ### Each bot's cache and speed (FR-BOT-05, FR-BOT-06)
 

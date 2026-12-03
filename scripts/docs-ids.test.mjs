@@ -30,6 +30,6 @@ test("the bots' decisions and epic are in the PRD", () => {
   assert.match(prd, /US-NIGHT-05[\s\S]{0,400}Superseded by US-BOT-11/);
   assert.match(prd, /\*\*FR-BOT-\d{2}\.\*\*[^\n]*\bapps\b/); // the groups' list names apps
 });
-test("the states spec defines twelve bot edge cases", () => {
-  assert.deepEqual(ids(statesPart5, /EC-BOT-\d{2}/g), Array.from({ length: 12 }, (_, i) => `EC-BOT-${String(i + 1).padStart(2, "0")}`));
+test("the states spec defines seventeen bot edge cases", () => {
+  assert.deepEqual(ids(statesPart5, /EC-BOT-\d{2}/g), Array.from({ length: 17 }, (_, i) => `EC-BOT-${String(i + 1).padStart(2, "0")}`));
 });

@@ -345,6 +345,22 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX IF NOT EXISTS bot_cards_by_session ON bot_cards (session_id);`,
   },
   {
+    // BOT-W2 (#79 slot 21, point 4; spec 6.1): group chats of 2 to 6 bots, the count checked in code. A group's chat is a
+    // session with `group_id` set (its `bot_id` is the group's id, so no bot's `latest` or `chats` ever lists it), and
+    // `chat_turns.bot_id` says which member answered, or whose code-written line it is; NULL for the user's words.
+    id: 21,
+    name: "bot_groups",
+    slice: "BOT-W2",
+    sql: `
+      CREATE TABLE IF NOT EXISTS bot_groups (id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS bot_group_members (
+        group_id TEXT NOT NULL, bot_id TEXT NOT NULL, position INTEGER NOT NULL, PRIMARY KEY (group_id, bot_id));
+      CREATE INDEX IF NOT EXISTS bot_group_members_by_bot ON bot_group_members (bot_id);
+      ALTER TABLE sessions ADD COLUMN group_id TEXT;
+      ALTER TABLE chat_turns ADD COLUMN bot_id TEXT;
+      CREATE INDEX IF NOT EXISTS chat_turns_by_bot ON chat_turns (bot_id) WHERE bot_id IS NOT NULL;`,
+  },
+  {
     // BOT-W2 (#79 slot 22, points 5 and 7): one row per bot and local date (`day`, YYYY-MM-DD in the phone's zone) with
     // its counters: the handoff turns the daily budget counts (#91), the routine turns, the model time on battery and
     // while charging, and the wakes. Numbers on the phone that go nowhere. `sessions.read_at` marks a chat read and

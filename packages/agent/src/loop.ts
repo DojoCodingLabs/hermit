@@ -465,6 +465,15 @@ export async function runTurn(
       messages.push({ role: "tool", content: "Stopped by the user. Nothing was done." });
       return halt();
     };
+    if (decision.effect === "ask" && deps.sheetless) {
+      // #95: never a sheet here. The step waits as a card in the bot's own chat; money and logins as the note (Q206).
+      didNotRun();
+      await audit({ event: "approval", skill: def.id, argsHash: call.argsHash, outcome: "denied", reason: "group" });
+      const followUp = def.risk === "spend" || def.risk === "credential" ? "money_note" : "suggestion";
+      emitBlocked(def.id, "Not asked here: it waits in the bot's own chat.", { followUp, call });
+      messages.push({ role: "tool", content: "Not asked here: it waits in the bot's own chat for the user's OK. Nothing was done." });
+      continue;
+    }
     if (decision.effect === "ask") {
       const lastTaint = session.taint.at(-1);
       const summary = await summarize();

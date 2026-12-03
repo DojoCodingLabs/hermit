@@ -192,8 +192,59 @@ export interface HermitModes {
   setBot(botId: string, mode: PermissionMode | null, proof?: { typed: string }): Promise<ModeChange>;
 }
 
+/**
+ * #95 (spec 6.1, HM-BOT-05): a group chat as the screens show it. `members` are the bots in it now, in the order picked;
+ * `tooFew` once deletes left it with fewer than 2, when it says so and starts no turn. `tainted`: a second bot has spoken.
+ */
+export interface GroupView {
+  id: string;
+  name: string;
+  members: Bot[];
+  sessionId: string;
+  tooFew: boolean;
+  tainted: boolean;
+  lastAt: number;
+  /** The newest words in its chat, the user's or a member's (`botId`); never a code-written line. */
+  preview?: { who: "user" | "bot"; botId?: string; text: string };
+}
+export type GroupRefusal = "too_few" | "too_many" | "not_found";
+export type GroupChange = { kind: "done"; group: GroupView } | { kind: "refused"; reason: GroupRefusal };
+/**
+ * A code-written line in a group's chat (HM-BOT-05.line.*), with the bots it names. askedInChat: a step waits for the
+ * user's OK as a card in that bot's own chat. noteInChat: a payment or a login, the note in its chat. notAsked: named
+ * after the first two, so not asked. nameOne: no name and the hints matched none or more than one member. failed: the
+ * bot's turn ended without an answer.
+ */
+export const GROUP_LINES = ["askedInChat", "noteInChat", "notAsked", "nameOne", "failed"] as const;
+export type GroupLine = (typeof GROUP_LINES)[number];
+/** One entry of a group's chat: the user's words, a member's answer (its own words), or code's line. */
+export type GroupEntry =
+  | { kind: "user"; text: string; at: number }
+  | { kind: "reply"; botId: string; text: string; cut?: true; at: number }
+  | { kind: "line"; line: GroupLine; botIds: string[]; at: number };
+/** busy: a message to this group is still being answered. */
+export type GroupSend = { kind: "done"; entries: GroupEntry[] } | { kind: "refused"; reason: "not_found" | "too_few" | "busy" };
+export interface HermitGroups {
+  /** Oldest first: the roster lists them after the bots. */
+  list(opts?: { query?: string }): Promise<GroupView[]>;
+  get(id: string): Promise<GroupView | undefined>;
+  /** 2 to 6 existing bots, Hermit included or not; an empty name becomes the members' names. */
+  create(input: { name?: string; botIds: string[] }): Promise<GroupChange>;
+  /** False while a message to it is being answered. */
+  remove(id: string): Promise<boolean>;
+  /** Oldest first. */
+  transcript(id: string): Promise<GroupEntry[]>;
+  /**
+   * The user's words to the group. The bots named answer (the first two), or the one the hints match; each answer is
+   * that bot's own turn. Returns what this message added. It runs on if the screen is left (EC-BOT-11).
+   */
+  send(id: string, text: string, live?: { onEvent?(e: { kind: "answering"; botId: string }): void }): Promise<GroupSend>;
+}
+
 export interface HermitBotsApi {
   bots: HermitBots;
+  /** #95: group chats. */
+  groups: HermitGroups;
   modes: HermitModes;
   /** #92: the cards in bots' chats. */
   cards: HermitCards;

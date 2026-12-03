@@ -227,6 +227,9 @@ export function createBotsStore(sql: SqlPort, now: () => number = Date.now): Bot
         if (bot.primary) throw new BotError("primary", "Hermit can't be deleted.");
         await tx.exec("DELETE FROM bot_cards WHERE bot_id = ? OR session_id IN (SELECT id FROM sessions WHERE bot_id = ?)", [id, id]);
         await tx.exec("DELETE FROM chat_turns WHERE session_id IN (SELECT id FROM sessions WHERE bot_id = ?)", [id]);
+        // #79 point 9: it leaves its groups, with its answers and lines in their chats.
+        await tx.exec("DELETE FROM chat_turns WHERE bot_id = ?", [id]);
+        await tx.exec("DELETE FROM bot_group_members WHERE bot_id = ?", [id]);
         await tx.exec("DELETE FROM sessions WHERE bot_id = ?", [id]);
         await tx.exec(
           "DELETE FROM a2a_messages WHERE sender_bot_id = ? OR task_id IN (SELECT id FROM a2a_tasks WHERE sender_bot_id = ? OR receiver_bot_id = ?)",
@@ -249,7 +252,7 @@ export function createBotsStore(sql: SqlPort, now: () => number = Date.now): Bot
            SELECT s.bot_id AS bot_id, t.role AS role, t.text AS text, t.at AS at,
                   ROW_NUMBER() OVER (PARTITION BY s.bot_id ORDER BY t.at DESC, t.id DESC) AS rn
            FROM chat_turns t JOIN sessions s ON s.id = t.session_id
-           WHERE t.role = 'user' OR (t.role = 'assistant' AND t.outcome IN ('reply', 'question', 'cut', 'stopped'))
+           WHERE s.group_id IS NULL AND (t.role = 'user' OR (t.role = 'assistant' AND t.outcome IN ('reply', 'question', 'cut', 'stopped')))
          ) WHERE rn = 1 ORDER BY at DESC, bot_id`,
       );
       return rows.map((r) => ({

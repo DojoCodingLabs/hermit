@@ -10,7 +10,6 @@ import { router } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
 import { briefingView, type Briefing, type BriefingItem, type NightJobId } from "@hermit/night";
-import { ApprovalSheet } from "../components/ApprovalSheet";
 import { Icon, type IconName } from "../components/Icon";
 import { Badge, Btn, Card, Empty, Failed, Group, Label, Loading, Note as NoteLine, Notice, Page, Row, Status, T } from "../components/kit";
 import { quoted } from "../format";
@@ -163,7 +162,6 @@ export default function BriefingScreen() {
           <Row icon="shield-check" title={t("HM-NIGHT-02.activityLink")} chevron role="link" onPress={() => router.push("/activity")} />
         </Group>
       </Page>
-      <ApprovalSheet />
     </View>
   );
 }

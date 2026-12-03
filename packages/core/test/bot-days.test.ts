@@ -24,9 +24,9 @@ beforeEach(async () => {
 });
 
 describe("migration 22 (bot_days, #79 points 5 and 7)", () => {
-  test("a database at migration 20 applies 22, with the counters' table and the two marks", async () => {
+  test("a database at migration 21 applies 22, with the counters' table and the two marks", async () => {
     const db = nodeSql();
-    await migrate(db, MIGRATIONS.filter((m) => m.id <= 20));
+    await migrate(db, MIGRATIONS.filter((m) => m.id <= 21));
     expect(await migrate(db)).toEqual([22]);
     const cols = async (table: string) => (await db.query<{ name: string }>(`PRAGMA table_info(${table})`)).map((c) => c.name);
     expect(await cols("bot_days")).toEqual(["bot_id", "day", "handoff_turns", "routine_turns", "model_ms_battery", "model_ms_charging", "wakes"]);

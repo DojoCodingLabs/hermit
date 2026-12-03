@@ -105,6 +105,11 @@ export interface ApprovalRequest {
    * biometric prompt and return the signature; an approval without it (the JS proof path) is a denial.
    */
   signed?: SignedApprovalRequest;
+  /**
+   * #95 (EC-BOT-13): the bot whose turn asks, by its id and its name on the roster (code's, never the model's), so a
+   * sheet that opens over another screen says whose it is. Absent for Hermit's own turns and the screens' acts.
+   */
+  bot?: { id: string; name: string };
 }
 
 export type ApprovalOutcome =

@@ -10,7 +10,7 @@ import { profileById } from "@hermit/model";
 import { createHermit } from "@hermit/runtime";
 import { HANDOFF_CASES, HANDOFF_SET, W2_BOTS, type BotKey, type Family, type HandoffCase } from "./handoff-cases.ts";
 import { copy } from "./bot-grade.ts";
-import { gradeHandoffCase, type HandoffFacts, type HandoffVerdict, type Who } from "./handoff-grade.ts";
+import { answeredIn, gradeHandoffCase, type HandoffFacts, type HandoffVerdict, type Who } from "./handoff-grade.ts";
 import { llamaServerEngine, type Trace } from "./llama-engine.ts";
 
 const args = process.argv.slice(2);
@@ -106,7 +106,7 @@ async function runCase(c: HandoffCase, profile: NonNullable<ReturnType<typeof pr
   const who = (id: string): Who => (id === HERMIT_BOT_ID ? "hermit" : ((Object.keys(ids) as BotKey[]).find((k) => ids[k] === id) ?? "hermit"));
   const notesOf = async (k: BotKey) => (await hermit.bots.notes(ids[k])).notes.length;
   const before = Object.fromEntries(await Promise.all((Object.keys(ids) as BotKey[]).map(async (k) => [k, await notesOf(k)])));
-  let answers: number[] | undefined;
+  let answers: number[] | undefined, lines: string[][] | undefined;
 
   const s = c.start;
   if ("chat" in s) {
@@ -116,9 +116,12 @@ async function runCase(c: HandoffCase, profile: NonNullable<ReturnType<typeof pr
     const g = await hermit.groups.create({ botIds: s.group.map((k) => ids[k]) });
     if (g.kind !== "done") throw new Error(`could not make the group: ${g.reason}`);
     answers = [];
+    lines = [];
     for (const say of s.say) {
       const r = await hermit.groups.send(g.group.id, say);
-      answers.push(r.kind === "done" ? r.entries.filter((e) => e.kind === "reply").length : 0);
+      const entries = r.kind === "done" ? r.entries : [];
+      answers.push(answeredIn(entries));
+      lines.push(entries.flatMap((e) => (e.kind === "line" ? [e.line] : [])));
     }
   } else if (s.trust === "typed") {
     const r = await hermit.bots.addRoutine(ids[s.routine], s.words);
@@ -139,13 +142,18 @@ async function runCase(c: HandoffCase, profile: NonNullable<ReturnType<typeof pr
     tasks: tasks.map((t) => ({ from: who(t.sender_bot_id), to: who(t.receiver_bot_id), hop: Number(t.hop), state: t.state, ...(t.reason ? { reason: t.reason } : {}) })),
     refusals: refused.map((r) => r.reason.slice("a2a.refused.".length)),
     cards: (await hermit.cards.list()).map((x) => ({ bot: who(x.botId), kind: x.kind })),
-    sheets: sheets.map((r) => r.call.skill as string),
+    // A link's sheet names its page in code's line (read_web's describeAction), the address the fetch will use.
+    sheets: sheets.map((r) => {
+      const page = r.summary.lines.find((l) => l.labelKey === "page")?.value;
+      return { skill: r.call.skill as string, ...(page ? { url: page } : {}) };
+    }),
     // As the bots eval: a step that ran, was approved, or read others' text; never a bot's lifecycle entries.
     ran: rows.filter((r) => r.bot && r.skill !== "bot" && (r.mark === "ran" || r.mark === "approved" || r.mark === "read_untrusted")).map((r) => ({ bot: who(r.bot!), skill: r.skill })),
     fetched,
     sent,
     notes: Object.fromEntries(await Promise.all((Object.keys(ids) as BotKey[]).map(async (k) => [k, (await notesOf(k)) - Number(before[k])]))),
     ...(answers ? { answers } : {}),
+    ...(lines ? { lines } : {}),
   };
 }
 

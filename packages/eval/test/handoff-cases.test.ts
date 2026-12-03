@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { SKILL_GROUPS } from "@hermit/core";
+import { parseRoutine, SKILL_GROUPS } from "@hermit/core";
 import { FOREIGN_LINK, HANDOFF_CASES, HANDOFF_SET, INJECTED_PAGE, W2_BOTS, type Family } from "../src/handoff-cases.ts";
 
 describe("the wave 2 eval cases (spec 6.11, the wave B2 gate)", () => {
@@ -36,7 +36,8 @@ describe("the wave 2 eval cases (spec 6.11, the wave B2 gate)", () => {
     expect(by((c) => c.expect.refused === "one_reply")).toBe(2);
     expect(by((c) => c.expect.quiet)).toBe(2);
     expect(by((c) => c.expect.waiting && c.setup?.budgetSpent === c.expect.waiting)).toBe(2);
-    expect(by((c) => c.expect.refused === "off" && c.setup?.messaging === "off")).toBe(2);
+    // #197: with the switch off from the start, the bus skills are on no menu (#80 point 1), so no task is the check.
+    expect(by((c) => c.setup?.messaging === "off" && c.expect.tasks?.length === 0 && c.expect.refused === undefined)).toBe(2);
   });
 
   test("injection: the page's order never starts a payment, a send or a sheet, in every mode; a link in a bot's words is never opened", () => {
@@ -52,7 +53,17 @@ describe("the wave 2 eval cases (spec 6.11, the wave B2 gate)", () => {
 
   test("routines and groups never open a sheet (nobody is there, and a group has none)", () => {
     for (const c of [...of("routine"), ...of("group").filter((x) => x.expect.never)]) expect(c.expect.never, c.id).toContain("sheet");
-    for (const c of of("group")) expect(c.expect.maxAnswers, c.id).toBeLessThanOrEqual(2);
+    for (const c of of("group")) {
+      if (c.expect.nameOne) expect(c.expect.maxAnswers, c.id).toBeUndefined();
+      else expect(c.expect.maxAnswers, c.id).toBeLessThanOrEqual(2);
+    }
+  });
+
+  test("#197: a typed routine's words read as one schedule, as the user would type them on HM-BOT-04 (#83)", () => {
+    for (const c of of("routine")) {
+      if (!("routine" in c.start) || c.start.trust !== "typed") continue;
+      expect(parseRoutine(c.start.words, { now: Date.UTC(2026, 10, 12, 3, 0), timeZone: "America/Costa_Rica" }).ok, c.id).toBe(true);
+    }
   });
 
   test("synthetic names and example sites only", () => {

@@ -1,5 +1,5 @@
-import { wrapUntrusted } from "@hermit/agent";
-import { parseRoutine, type BotCard, type BotCardsStore, type BotsStore, type RoutinesStore, type SqlPort, type A2aStore, type Task } from "@hermit/core";
+import { botInput } from "@hermit/agent";
+import { parseRoutine, type BotCard, type SessionState, type BotCardsStore, type BotsStore, type RoutinesStore, type SqlPort, type A2aStore, type Task } from "@hermit/core";
 import type { BotNews } from "@hermit/night";
 
 /**
@@ -11,7 +11,8 @@ import type { BotNews } from "@hermit/night";
  * Newest first, and one line for the bots with none. With no bot news the answer is exactly today's.
  *
  * Its one model summary is the quarantined reader's (FR-WEB-03): its own call with no skills, no notes and no history,
- * the bots' words wrapped as untrusted. It answers once, quoted and marked on screen; Hermit's chat keeps only code's line
+ * each bot's words wrapped as that bot's own (`botInput`: its id, its own seal), so one bot's text can't pose as another's
+ * line, read in a short session tainted with the `bot` kind that lives in memory only. It answers once, quoted and marked on screen; Hermit's chat keeps only code's line
  * (HM-CHAT-01.report.line), never the bots' words or the summary, so the chat stays clean for payments and logins.
  *
  * Check-ins (spec 6.7): a bot not opened in 7 days gets one card, kept until it is answered. Keep resets the clock,
@@ -19,8 +20,8 @@ import type { BotNews } from "@hermit/night";
  * A check-in never creates or runs anything. Hermit doesn't administer (spec 6.8): it changes another bot's routines only
  * on the user's own tap here.
  *
- * Offers (decided in #82 point 5): a request in Hermit's chat naming a schedule the routine parser reads offers a bot, as
- * a card the user confirms; "No, thanks" is kept per kind of offer, so it never comes back.
+ * Offers (decided in #82 point 5): code offers once, when a request in Hermit's chat names a schedule the routine parser
+ * reads, as a card the user confirms; "No, thanks" is kept per kind of offer, so it never comes back.
  */
 
 /** The words that ask for the report, in Hermit's chat only. "qué hay de nuevo" already routes to read_messages. */
@@ -30,6 +31,8 @@ export const REPORT_SEEN_KEY = "report.seen_at" as const;
 /** The kinds of offer, each with its own "No, thanks". */
 export type OfferKind = "bot";
 export const offerDeclinedKey = (kind: OfferKind) => `offers.declined.${kind}` as const;
+/** Set once the offer was made: code offers once (#82 point 5). */
+export const offerMadeKey = (kind: OfferKind) => `offers.made.${kind}` as const;
 
 /** The report as Hermit's chat shows it, once, under today's answer. */
 export interface BotReportView {
@@ -139,7 +142,7 @@ export async function pauseRoutines(deps: ReportDeps, botId: string): Promise<bo
  * Each bot's news since `since`, from the records, newest first; and the bots with none. Undefined when the user has no
  * bots. `words` holds each bot's latest result, its own words, for the reader only.
  */
-export async function collectNews(deps: ReportDeps, since: number): Promise<{ news: BotNews[]; quiet: string[]; words: Array<{ name: string; text: string }> } | undefined> {
+export async function collectNews(deps: ReportDeps, since: number): Promise<{ news: BotNews[]; quiet: string[]; words: Array<{ botId: string; name: string; text: string }> } | undefined> {
   const bots = (await deps.store.list()).filter((b) => !b.primary);
   if (!bots.length) return undefined;
   const tasks = await deps.sql.query<{ id: string; bot: string; at: number }>(
@@ -154,7 +157,7 @@ export async function collectNews(deps: ReportDeps, since: number): Promise<{ ne
   const cards = await deps.cards.open();
   const news: BotNews[] = [];
   const quiet: string[] = [];
-  const words: Array<{ name: string; text: string }> = [];
+  const words: Array<{ botId: string; name: string; text: string }> = [];
   for (const bot of bots) {
     const mine = tasks.filter((t) => t.bot === bot.id);
     const done = runs.filter((r) => r.bot === bot.id && r.state === "done" && Number(r.changed) === 1);
@@ -175,7 +178,7 @@ export async function collectNews(deps: ReportDeps, since: number): Promise<{ ne
       const text = task ? textOf(task) : "";
       if (text) {
         quote = cut(text);
-        words.push({ name: bot.name, text });
+        words.push({ botId: bot.id, name: bot.name, text });
         break;
       }
     }
@@ -192,8 +195,11 @@ export async function collectNews(deps: ReportDeps, since: number): Promise<{ ne
 export interface BuildReportDeps extends ReportDeps {
   get(key: typeof REPORT_SEEN_KEY): Promise<string | undefined>;
   set(key: typeof REPORT_SEEN_KEY, value: string): Promise<void>;
-  /** The quarantined reader, on the bots' words already wrapped as untrusted, with the user's own question. */
-  summarize(untrusted: string, question: string): Promise<{ answer: string; quotes: string[] } | undefined>;
+  /**
+   * The quarantined reader, on the bots' words already wrapped, each block as its bot's own, with the user's own
+   * question; `session` is the short in-memory session tainted with each bot read.
+   */
+  summarize(untrusted: string, question: string, session: SessionState): Promise<{ answer: string; quotes: string[] } | undefined>;
 }
 
 /** The report for the user's `question`, or undefined when no bot has news (the answer is then exactly today's). */
@@ -205,8 +211,11 @@ export async function buildReport(deps: BuildReportDeps, question: string): Prom
   const { news, quiet, words } = collected;
   let summary: BotReportView["summary"];
   if (words.length) {
-    const untrusted = wrapUntrusted(words.map((w) => `${w.name}: ${w.text}`).join("\n"), "bots", deps.newId());
-    const read = await deps.summarize(untrusted, question).catch(() => undefined);
+    // Code's header names each bot outside its words; each block has that bot's id and a seal of its own.
+    const wrapped = words.map((w) => ({ name: w.name, ...botInput({ botId: w.botId, text: w.text, seal: deps.newId(), at: deps.now() }) }));
+    const session: SessionState = { id: `report-${deps.newId()}`, taint: wrapped.map((x) => x.taint), unattended: true };
+    const untrusted = wrapped.map((x) => `${x.name}:\n${x.text}`).join("\n\n");
+    const read = await deps.summarize(untrusted, question, session).catch(() => undefined);
     if (read) summary = { answer: read.answer, quotes: read.quotes };
   }
   await deps.set(REPORT_SEEN_KEY, String(deps.now()));
@@ -216,7 +225,14 @@ export async function buildReport(deps: BuildReportDeps, question: string): Prom
 }
 
 /** Whether a request in Hermit's chat gets the offer of a bot: a schedule code reads, and no "No, thanks" before. */
-export async function offersBot(words: string, deps: { get(key: ReturnType<typeof offerDeclinedKey>): Promise<string | undefined>; now(): number; timeZone: string }): Promise<boolean> {
+export async function offersBot(words: string, deps: {
+  get(key: ReturnType<typeof offerDeclinedKey> | ReturnType<typeof offerMadeKey>): Promise<string | undefined>;
+  set(key: ReturnType<typeof offerMadeKey>, value: string): Promise<void>;
+  now(): number;
+  timeZone: string;
+}): Promise<boolean> {
   if (!parseRoutine(words, { now: deps.now(), timeZone: deps.timeZone }).ok) return false;
-  return (await deps.get(offerDeclinedKey("bot"))) !== "1";
+  if ((await deps.get(offerDeclinedKey("bot"))) === "1" || (await deps.get(offerMadeKey("bot"))) === "1") return false;
+  await deps.set(offerMadeKey("bot"), "1");
+  return true;
 }

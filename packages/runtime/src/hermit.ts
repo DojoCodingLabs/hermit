@@ -447,6 +447,8 @@ export type SettingKey = "onboarding.done" | "locale.override" | "calendar.id" |
   | "report.seen_at"
   /** #100: "1" once the user said No, thanks to offers of a bot; they never come back. */
   | "offers.declined.bot"
+  /** #100: "1" once a bot was offered: code offers once (#82 point 5). */
+  | "offers.made.bot"
   /** SL-37: the approval key's public part, pinned at enrollment (JSON). */
   | "approval.key"
   /** "1" once the user opted in to Dojo's relay on HM-CONN-05; absent means off (PDR-022, US-CONN-10). */
@@ -1732,7 +1734,7 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
         if (report) {
           await sessions.addTurn(sessionId, { role: "assistant", text: ports.copy ? ports.copy(lang, "HM-CHAT-01.report.line") : "", untrusted: false, outcome: "reply" });
           view = { ...view, report };
-        } else if (!view.botProposal && (await offersBot(text, { get: table.get, now: ports.now, timeZone: ports.timeZone() }))) {
+        } else if (!view.botProposal && (await offersBot(text, { get: table.get, set: table.set, now: ports.now, timeZone: ports.timeZone() }))) {
           view = { ...view, botOffer: { words: text.trim() } };
         }
       }

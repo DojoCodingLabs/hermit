@@ -137,18 +137,30 @@ const MAKE_BOT = {
 
 // Multi-bot wave 2 (#90): handing work to another bot by its name on the roster: "pídele a Viajes que...", "dile a Recetas
 // que busque...", "pregúntale a Noticias...", "ask Viajes to...", "have Noticias check...", "tell Recetas to...". A verb
-// that asks someone to do something, then a bot's whole name. First, so the request's own words (a reply, a payment, a
-// search) don't route to that skill instead; the receiver decides those alone, under its own rules. A name that isn't a
-// bot routes as before ("dile a Ana que..." stays a reply), and only once message_bot is offered.
-const ASK_BOT_ES = String.raw`p[ií]dele|ped[ií]le|dile|dec[ií]le|d[ií]gale|preg[uú]ntale|pregunt[aá]le|enc[aá]rgale|encarg[aá]le|av[ií]sale|escr[ií]bele|m[aá]ndale(?:\s+un\s+mensaje)?`;
-const ASK_BOT_EN = String.raw`ask|tell|have|get|message`;
+// that asks someone to do or know something, then a bot's whole name. First, so the request's own words (a reply, a
+// payment, a search, the messages catch-up) don't route to that skill instead; the receiver decides those alone, under
+// its own rules. A name that isn't a bot routes as before ("dile a Ana que..." stays a reply), and only once message_bot
+// is offered.
+// #198: also "let Recetas know...", "check with Viajes...", "pass this to Recetas", "cuéntale a Recetas...", "hazle saber
+// a Viajes...", and a request in the subjunctive, "que Noticias me cuente...", "quiero que Viajes busque...", when "que"
+// opens the message or a clause or follows a verb that asks for it, and the message isn't a question ("creo que Viajes
+// es útil", "¿sabes que Noticias terminó?" name a bot in passing).
+const ASK_BOT_ES = String.raw`p[ií]dele|ped[ií]le|dile|dec[ií]le|d[ií]gale|preg[uú]ntale|pregunt[aá]le|enc[aá]rgale|encarg[aá]le|av[ií]sale|escr[ií]bele|m[aá]ndale(?:\s+un\s+mensaje)?|cu[eé]ntale|cont[aá]le|h[aá]zle\s+saber|hacele\s+saber|comun[ií]cale|comunic[aá]le|cons[uú]ltale|consult[aá]le|p[aá]sale|pas[aá]le|recu[eé]rdale|record[aá]le`;
+const ASK_BOT_EN = String.raw`ask|tell|have|get|message|ping|remind|check\s+with|send|(?:pass|hand|give|forward)\s+(?:this|that|it)(?:\s+(?:on|along|over|off))?\s+to`;
+/** "let Recetas know", "let Viajes know about the trip". */
+const LET_BOT_KNOW = (name: string) => String.raw`let\s+${name}\s+know`;
+/** "que Noticias me cuente...", "quiero que Viajes busque...": "que" opening the message or a clause, or after a verb that asks. */
+const QUE_BOT = (name: string) =>
+  String.raw`(?:^|[.;:!¡,]|(?<![\p{L}\p{N}])(?:quiero|quisiera|necesito|me\s+gustar[ií]a|haz|h[aá]z|hac[eé]|porfa|por\s+favor))\s*que\s+${name}\s+(?=[\p{L}])`;
 const escapeName = (name: string) => name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, String.raw`\s+`);
 const TO_BOT = {
   test(text: string, ctx?: RouteClock): boolean {
     const names = (ctx?.bots ?? []).map(escapeName).filter(Boolean);
     if (!names.length) return false;
     const name = `(?:${names.join("|")})`;
-    return new RegExp(String.raw`(?<![\p{L}\p{N}])(?:(?:${ASK_BOT_ES})\s+a\s+${name}|(?:${ASK_BOT_EN})\s+${name})(?![\p{L}\p{N}])`, "iu").test(text);
+    const asked = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:(?:${ASK_BOT_ES})\s+a\s+${name}|(?:${ASK_BOT_EN})\s+${name}|${LET_BOT_KNOW(name)})(?![\p{L}\p{N}])`, "iu");
+    if (asked.test(text)) return true;
+    return !QUESTION.test(text) && new RegExp(QUE_BOT(name), "iu").test(text);
   },
 };
 

@@ -540,6 +540,43 @@ describe("message_bot (#90): handing work to another bot routes to it, by the na
     }
   });
 
+  // #198: more ways to hand work to a bot, so another hint's words ("let X know" is a reply, "qué hay de nuevo" the
+  // messages catch-up) don't take the request instead.
+  test.each([
+    "let Recetas know we have guests on Sunday",
+    "please let Viajes know the flight moved to Friday",
+    "ping Noticias for the morning headlines",
+    "check with Viajes whether there are trains on Monday",
+    "remind Recetas to plan lunch for Sunday",
+    "send Viajes a message to look for hotels in Quito",
+    "pass this to Recetas: dinner for six on Saturday",
+    "que Noticias me diga los titulares de hoy",
+    "Hermit, que Viajes revise qué hay de nuevo en vuelos",
+    "quiero que Viajes busque vuelos a Quito",
+    "necesito que Recetas me arme el menú de la semana",
+    "haz que Noticias revise los titulares",
+    "cuéntale a Recetas que el sábado somos seis",
+    "hazle saber a Viajes que el vuelo cambió",
+    "consúltale a Viajes si hay trenes el lunes",
+    "pásale a Recetas la lista del súper",
+    "recuérdale a Viajes que revise el hotel",
+  ])("#198 routes to message_bot: %s", (text) => toBot(text));
+
+  test.each([
+    ["let Ana know I'm running late", ["reply_message", "read_messages"]],
+    ["let me know when Viajes is done", undefined],
+    ["que Ana me llame mañana", undefined],
+    ["creo que Viajes es muy útil", undefined],
+    ["¿sabes que Noticias ya terminó?", undefined],
+    ["¿que Noticias me cuente algo?", undefined],
+    ["cuéntale a Ana que llego tarde", undefined],
+    ["qué hay de nuevo", ["read_messages"]],
+  ])("#198 not a handoff: %s", (text, expected) => {
+    const r = routeIntent(text, withBus, TEAM);
+    expect(r.skills.map((s) => s.id)).not.toEqual(["message_bot"]);
+    if (expected) expect(r.skills.map((s) => s.id as string).sort()).toEqual([...expected].sort());
+  });
+
   test("a bot named in passing is not a handoff", () => {
     for (const text of ["¿qué hizo Viajes ayer?", "Viajes me ayudó mucho", "recuérdame mañana a las 9 hablar con Recetas"]) {
       expect(routeIntent(text, withBus, TEAM).skills.map((s) => s.id), text).not.toEqual(["message_bot"]);

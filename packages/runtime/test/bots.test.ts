@@ -80,6 +80,31 @@ test("duplicate copies the role, grants and sources, never the chats, notes or i
   expect(await h.bots.chats(c.id)).toEqual([]);
   expect(await h.bots.duplicate("hermit")).toEqual({ kind: "refused", reason: "primary" });
 });
+// A copy's name is its first 38 characters and " 2" (US-BOT-08, EC-BOT-06), so a copy of a name at the 40-character
+// limit still fits instead of being refused as name_too_long.
+describe("a copy of a 40-character name still fits", () => {
+  test("a 40-letter name copies to its first 38 letters and \" 2\"", async () => {
+    const w = await setup([]); const h = w.hermit;
+    const original = made(await h.bots.create({ name: "MariaFernandaGonzalezdeAlbuquerqueLisboa", role: "Planeas viajes.", grants: ["notes"], sources: none, mode: null }));
+    const c = made(await h.bots.duplicate(original.id));
+    expect([...c.name].length).toBe(40);
+    expect(c.name).toBe("MariaFernandaGonzalezdeAlbuquerqueLisb 2");
+  });
+  test("a space as the 38th character leaves no double space in the copy", async () => {
+    const w = await setup([]); const h = w.hermit;
+    const original = made(await h.bots.create({ name: "Cocina de la familia Prueba en Lisboa de", role: "Planeas viajes.", grants: ["notes"], sources: none, mode: null }));
+    const c = made(await h.bots.duplicate(original.id));
+    expect(c.name).toBe("Cocina de la familia Prueba en Lisboa 2");
+    expect(c.name).not.toContain("  ");
+  });
+  test("a 40-emoji name copies to 38 emoji and \" 2\"", async () => {
+    const w = await setup([]); const h = w.hermit;
+    const original = made(await h.bots.create({ name: "🍕".repeat(40), role: "Planeas viajes.", grants: ["notes"], sources: none, mode: null }));
+    const c = made(await h.bots.duplicate(original.id));
+    expect([...c.name].length).toBe(40);
+    expect(c.name).toBe(`${"🍕".repeat(38)} 2`);
+  });
+});
 test("reset keeps the notes and settings", async () => {
   const w = await setup([]); const h = w.hermit;
   const r = await h.bots.reset("b1");

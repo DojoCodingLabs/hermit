@@ -1,6 +1,6 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import type { EngineRequest } from "@hermit/model";
-import { createRunQueue, queuedEngine, type RunQueue } from "../src/run-queue.ts";
+import { createRunQueue, queuedEngine, timedQueue, type RunQueue } from "../src/run-queue.ts";
 
 let q: RunQueue;
 beforeEach(() => { q = createRunQueue(); });
@@ -108,4 +108,20 @@ test("releasing the user hold lets the routine continue", async () => {
 test("a hold of equal priority doesn't block", async () => {
   q.hold("routine");
   expect(await q.run("routine", async () => "ran")).toBe("ran");
+});
+
+test("#101: a timed queue counts each job's own run, never its wait in line", async () => {
+  let clock = 0;
+  const timed: number[] = [];
+  const first = deferred();
+  const busy = q.run("user", () => first.promise);
+  const engine = queuedEngine({ complete: async () => { clock += 700; return { text: "ok", toolCalls: [] }; } }, timedQueue(q, () => clock, (ms) => timed.push(ms)), "handoff");
+  const call = engine.complete(req("k"));
+  await tick();
+  // Five seconds pass while the call waits behind the user's job.
+  clock += 5_000;
+  first.resolve();
+  await busy;
+  await call;
+  expect(timed).toEqual([700]);
 });

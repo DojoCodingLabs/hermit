@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { PERMISSION_MODES, type PermissionMode, type ReadKind, type Risk, type SkillGroup, type SkillId, type TaintSource } from "@hermit/core";
-import { holds, inSources, type SkillFacts } from "../src/modes.ts";
+import { holds, inSources, stricterMode, type SkillFacts } from "../src/modes.ts";
 import { decide, defaultRules, isPlainSearchQuery, loginRules, webTaskRules, withPay, type PolicyRule } from "../src/policy.ts";
 import { cage, call, CLEAN, PAY_CALL, REMEMBER_CALL, session, TODAY_CASES, WEB, WEB_PAY_CALL } from "./policy-cases.ts";
 
@@ -383,5 +383,31 @@ describe("the bus skills (#90, decided in #80): the switch is the permission", (
     expect(decide(call("create_bot", {}), "read", ALONE_TAINTED, defaultRules(), { bot: on("dont_ask"), skill: BUS }).ruleId).toBe("bot-not-granted");
     const pay = decide(PAY_CALL, "spend", ALONE_TAINTED, withPay(defaultRules()), { bot: { ...cage("dont_ask"), bus: true }, skill: WALLET });
     expect([pay.effect, pay.ruleId, pay.followUp]).toEqual(["deny", "bot-alone-money", "money_note"]);
+  });
+});
+
+describe("R3: a handoff turn decides with the stricter of the sender's and the receiver's modes", () => {
+  const SEND = { tier: "medium", group: "mail_send" } as const;
+  const botTaint: TaintSource = { kind: "bot", ref: "b1", at: 1 };
+  const sendAlone = (mode: PermissionMode) => {
+    const r = decide(call("mail_send", { to: "luis@prueba.example" }), "send", session({ unattended: true, taint: [botTaint] }), defaultRules(), {
+      bot: { ...cage(mode, ["mail_send"]), bus: true },
+      skill: SEND,
+    });
+    return [r.effect, r.ruleId, r.byMode, r.followUp, r.taintInfluenced];
+  };
+
+  test("Ask is stricter than Auto, and Auto than Don't ask, whichever side holds it", () => {
+    const order: PermissionMode[] = ["ask", "auto", "dont_ask"];
+    for (const a of order) for (const b of order) expect(stricterMode(a, b), `${a} ${b}`).toBe(order[Math.min(order.indexOf(a), order.indexOf(b))]);
+  });
+
+  // The send asks by its own rule (sending always asks), so the bot's text isn't what made it ask: taintInfluenced stays false.
+  test("an Ask sender's request to a Don't ask receiver: the send waits as a suggestion", () => {
+    expect(sendAlone(stricterMode("ask", "dont_ask"))).toEqual(["deny", "bot-alone-suggest", undefined, "suggestion", false]);
+  });
+
+  test("a Don't ask sender's request to a Don't ask receiver runs as today, after the bot's text", () => {
+    expect(sendAlone(stricterMode("dont_ask", "dont_ask"))).toEqual(["allow", "mode-dont-ask", "dont_ask", undefined, false]);
   });
 });

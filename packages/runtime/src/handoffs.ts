@@ -1,4 +1,4 @@
-import { agentCard, MAX_A2A_HOPS, type A2aStore, type AgentCard, type Bot, type ReadKind, type SkillDef, type Task, type TaskState } from "@hermit/core";
+import { agentCard, MAX_A2A_HOPS, type A2aStore, type AgentCard, type Bot, type PermissionMode, type ReadKind, type SkillDef, type Task, type TaskState } from "@hermit/core";
 import type { AuditSink, SkillResult, SkillRuntime } from "@hermit/agent";
 import { messageBotDef, replyToBotDef } from "@hermit/skills";
 import type { AloneTurnInput, AloneTurnResult } from "./alone-turns.ts";
@@ -74,6 +74,9 @@ export interface HandoffDeps {
   checks?: readonly HandoffCheck[];
 }
 
+/** One turn the bus skills run in. */
+export interface BusTurn { botId: string; taskId?: string; mode: PermissionMode }
+
 /** How a bus skill ended its turn, for the delivery to read. */
 interface TurnState { ended?: "replied" | "forwarded" | "refused" }
 
@@ -116,8 +119,11 @@ const FAILED_REASON: Readonly<Record<AloneTurnResult["kind"], string>> = {
 };
 
 export interface Handoffs {
-  /** The bus skills for one turn of `botId`: message_bot always, reply_to_bot only in a turn task `taskId` started. */
-  runtimes(turn: { botId: string; taskId?: string }): SkillRuntime[];
+  /**
+   * The bus skills for one turn of `botId`: message_bot always, reply_to_bot only in a turn task `taskId` started. `mode`:
+   * the mode the turn decides with, which message_bot records for the receiver (R3).
+   */
+  runtimes(turn: BusTurn): SkillRuntime[];
   /** The Agent Cards of the bots `botId` can message: everyone on the roster but itself, in roster order. */
   reachable(botId: string): Promise<AgentCard[]>;
   /** Runs the receiver's alone turn for a submitted task and closes the task with what it did. */
@@ -132,6 +138,11 @@ export function createHandoffs(deps: HandoffDeps): Handoffs {
   let finished: HandoffDelivery[] = [];
   /** The bus skills' outcome in each delivery's turn, by task id. */
   const turnStates = new Map<string, TurnState>();
+  /**
+   * R3: the mode each submitted task's sending turn decided with, set by code when message_bot wrote the task, never from
+   * the model's arguments. Delivery reads it once; a task without one (none is delivered after a restart) counts as Ask.
+   */
+  const senderModes = new Map<string, PermissionMode>();
 
   const log = (task: Pick<Task, "id" | "senderBotId" | "receiverBotId">, reason: string) =>
     deps.audit.append({ ts: deps.now(), sessionId: task.senderBotId, event: "a2a", reason, bot: task.receiverBotId, task: task.id });
@@ -153,7 +164,7 @@ export function createHandoffs(deps: HandoffDeps): Handoffs {
     pending.add(p);
   };
 
-  const messageRuntime = (turn: { botId: string; taskId?: string }, state: TurnState): SkillRuntime => ({
+  const messageRuntime = (turn: BusTurn, state: TurnState): SkillRuntime => ({
     def: messageBotDef as SkillDef,
     async execute(args, ctx) {
       const said = ctx.userText ?? "";
@@ -186,6 +197,7 @@ export function createHandoffs(deps: HandoffDeps): Handoffs {
         // What the sending run read, for the receiver's private-data split (#80 point 2).
         kinds: [...(ctx.session.reads ?? [])],
       });
+      senderModes.set(created.id, turn.mode);
       await log(created, "a2a.submitted");
       schedule(created.id);
       state.ended = "forwarded";
@@ -247,9 +259,11 @@ export function createHandoffs(deps: HandoffDeps): Handoffs {
       const reads: ReadKind[] = [...(request?.kinds ?? [])];
       const state: TurnState = {};
       turnStates.set(taskId, state);
+      const senderMode = senderModes.get(taskId) ?? "ask";
+      senderModes.delete(taskId);
       let turn: AloneTurnResult | undefined;
       try {
-        turn = await deps.runAlone(task.receiverBotId, { kind: "handoff", fromBotId: task.senderBotId, text, reads, taskId });
+        turn = await deps.runAlone(task.receiverBotId, { kind: "handoff", fromBotId: task.senderBotId, text, reads, taskId, senderMode });
       } catch {
         turn = undefined;
       } finally {

@@ -40,6 +40,18 @@ export const BUS_SKILLS: readonly string[] = ["message_bot", "reply_to_bot"];
 
 const SEARCH = "search_web";
 
+/** R3: how strict each mode is, strictest first. */
+const MODE_ORDER: readonly PermissionMode[] = ["ask", "auto", "dont_ask"];
+
+/**
+ * R3 (security, decided 2026-12-03): a turn a handoff started decides with the stricter of the sender's and the
+ * receiver's modes (Ask stricter than Auto, Auto stricter than Don't ask), so a bot can't borrow another bot's Don't ask.
+ */
+export function stricterMode(a: PermissionMode, b: PermissionMode): PermissionMode {
+  return MODE_ORDER.indexOf(a) <= MODE_ORDER.indexOf(b) ? a : b;
+}
+
+
 /** The bus skills follow the switch; otherwise the primary bot holds every skill, and another bot holds one through its group or its source, and nothing else. */
 export function holds(bot: BotCage, skill: SkillFacts): boolean {
   if (skill.id !== undefined && BUS_SKILLS.includes(skill.id)) return bot.bus === true;

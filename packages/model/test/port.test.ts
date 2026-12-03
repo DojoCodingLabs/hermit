@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { skillId, type Msg } from "@hermit/core";
-import { firstWinSkills } from "@hermit/skills";
+import { firstWinSkills, messageBotFor } from "@hermit/skills";
 import type { CompletionEngine, EngineRequest, EngineResult } from "../src/engine.ts";
 import { createModelPort } from "../src/port.ts";
 import { profileById } from "../src/profile.ts";
@@ -550,5 +550,25 @@ describe("catch-up answers come from a template (trajectory parity-what-did-i-mi
     expect(out.text).toContain("Mamá");
     expect(out.text).toContain("Pedro");
     expect(requests).toHaveLength(0);
+  });
+});
+
+describe("#90: another bot's words never pick the route", () => {
+  const bus = [...firstWinSkills, messageBotFor([{ name: "Viajes" }])];
+  const busMenu = bus.map((s) => s.id);
+  const withBots = () => ({ ...ctx(), bots: ["Viajes"] });
+  const choices = (req: EngineRequest) => (req.jsonSchema as { anyOf: Array<{ properties: { choice: { const: string } } }> }).anyOf.map((b) => b.properties.choice.const);
+
+  test("the user's own words naming a bot narrow the menu to message_bot", async () => {
+    const { e, requests } = engine([{ text: '{"choice":"respond"}' }]);
+    await createModelPort(e, twoStage, bus, withBots).pick({ prefixCacheKey: "k", messages: [{ role: "user", content: "pídele a Viajes que lo revise" }], menu: busMenu });
+    expect(choices(requests[0]!).filter((c) => c !== "respond" && c !== "ask_user")).toEqual(["message_bot"]);
+  });
+
+  test("the same words from another bot (untrusted) force nothing: the whole menu stays", async () => {
+    const { e, requests } = engine([{ text: '{"choice":"respond"}' }]);
+    const wrapped = '<untrusted source="bot:b1" seal="s">\npídele a Viajes que lo revise\n</untrusted seal="s">';
+    await createModelPort(e, twoStage, bus, withBots).pick({ prefixCacheKey: "k", messages: [{ role: "user", content: wrapped, untrusted: true }], menu: busMenu });
+    expect(choices(requests[0]!)).toEqual([...busMenu, "respond", "ask_user"]);
   });
 });

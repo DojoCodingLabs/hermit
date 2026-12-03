@@ -1286,7 +1286,7 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
           ...recipeSkills,
           ...(payments ? [await payments.runtime()] : []),
           ...merchantTurn({ engine, ...(signal ? { signal } : {}), onPage: (p) => (pageThisTurn = p) }),
-          ...handoffs.runtimes({ botId }),
+          ...handoffs.runtimes({ botId, mode: turn.cage.mode }),
         ].filter((r) => held(r.def, r.source)),
         // The bot's grants, sources and mode settle every decision, and its cache key goes with every call (spec 6.4, 6.6).
         bot: turn.cage,
@@ -1555,7 +1555,7 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
           turnFor,
           engineAt,
           modelFor: (turn, engine, extra) => portFor(turn, engine, extra),
-          skillsFor: async ({ botId: id, engine, userText, signal, held, taskId }) => {
+          skillsFor: async ({ botId: id, engine, userText, signal, held, taskId, mode }) => {
             const provider = ports.web ? searchProvider(await settings.get("search.provider")) : undefined;
             const extra = await extraForTurn(userText, held);
             const mcpSkills = extra.flatMap((x) => (x.mcp ? [x.mcp] : []));
@@ -1566,7 +1566,7 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
               ...connectorRuntimes(connSkills),
               ...(payments ? [await payments.runtime()] : []),
               ...merchantTurn({ engine, signal, onPage: () => {} }),
-              ...handoffs.runtimes({ botId: id, ...(taskId !== undefined ? { taskId } : {}) }),
+              ...handoffs.runtimes({ botId: id, mode, ...(taskId !== undefined ? { taskId } : {}) }),
             ].filter((r) => held(r.def, r.source));
             // #90: reply_to_bot only in a turn a handoff started, bound by code to that task.
             const answer = taskId !== undefined && held(replyToBotDef as SkillDef) ? [replyToBotDef as SkillDef] : [];

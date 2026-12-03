@@ -2,8 +2,8 @@ import {
   addReads, botInput, runTurn, wrapUntrusted,
   type AuditSink, type LoopDeps, type PeopleDeps, type SignedBlockCode, type SkillRuntime, type StepEvent, type TurnResult,
 } from "@hermit/agent";
-import { holds, withPay, defaultRules, type PolicyDecision } from "@hermit/cage";
-import type { ApprovalPort, ReadKind, RenderContext, Sessions, SessionState, SkillDef, StopSignal, TaintSource } from "@hermit/core";
+import { holds, stricterMode, withPay, defaultRules, type PolicyDecision } from "@hermit/cage";
+import type { ApprovalPort, PermissionMode, ReadKind, RenderContext, Sessions, SessionState, SkillDef, StopSignal, TaintSource } from "@hermit/core";
 import type { CompletionEngine } from "@hermit/model";
 import type { BotTurn } from "./bot-turns.ts";
 import type { RunPriority } from "./bot-api.ts";
@@ -15,7 +15,19 @@ export const ALONE_MAX_MODEL_CALLS = 3;
 export const ALONE_MAX_MS = 90_000;
 
 export type AloneTurnInput =
-  | { kind: "handoff"; fromBotId: string; text: string; reads?: readonly ReadKind[]; /** #90: the A2A task this turn answers. */ taskId?: string }
+  | {
+      kind: "handoff";
+      fromBotId: string;
+      text: string;
+      reads?: readonly ReadKind[];
+      /** #90: the A2A task this turn answers. */
+      taskId?: string;
+      /**
+       * R3: the mode the sending turn ran in, recorded by code when the task was written, never from the model. The turn
+       * decides with the stricter of it and the receiver's own; absent, Ask.
+       */
+      senderMode?: PermissionMode;
+    }
   | { kind: "routine"; routineId: string; instruction: string; trusted: boolean; taintKind?: TaintSource["kind"] };
 
 export interface BlockedFollowUp {
@@ -62,6 +74,8 @@ export interface AloneTurnDeps {
     held: (def: SkillDef, source?: string) => boolean;
     /** #90: the A2A task a handoff turn answers. */
     taskId?: string;
+    /** R3: the mode this turn decides with, which a message_bot it sends records for the receiver. */
+    mode: PermissionMode;
   }): Promise<{ skills: SkillRuntime[]; extraDefs: SkillDef[] }>;
   render(): Promise<RenderContext>;
   peopleFor(turn: BotTurn): PeopleDeps | undefined;
@@ -192,13 +206,17 @@ export async function runAloneTurn(
 
   try {
     const turn = await deps.turnFor(botId);
+    // R3: a handoff turn runs under the stricter of the sender's mode and its own, so a bot in Ask (or one that read the
+    // web) can't get a step run by asking a bot in Don't ask. Money and logins stay notes alone in every mode; the bus
+    // skills still run, so reply_to_bot can close the task.
+    const cage = input.kind === "handoff" ? { ...turn.cage, mode: stricterMode(turn.cage.mode, input.senderMode ?? "ask") } : turn.cage;
     const session = await deps.sessions.start({ id: sessionId, attended: false, botId });
     addReads(session, turn.profileReads);
     if (prepared.extraReads.length) addReads(session, prepared.extraReads);
     if (prepared.taintSource) await deps.sessions.markTainted(sessionId, prepared.taintSource);
     const taintBefore = session.taint.length;
 
-    const held = (def: SkillDef, source?: string) => holds(turn.cage, { id: def.id, group: def.group, source });
+    const held = (def: SkillDef, source?: string) => holds(cage, { id: def.id, group: def.group, source });
     const built = await deps.skillsFor({
       botId,
       turn,
@@ -206,6 +224,7 @@ export async function runAloneTurn(
       userText: prepared.userText,
       signal: budget.signal,
       held,
+      mode: cage.mode,
       ...(input.kind === "handoff" && input.taskId !== undefined ? { taskId: input.taskId } : {}),
     });
     const peopleDeps = deps.peopleFor(turn);
@@ -215,7 +234,7 @@ export async function runAloneTurn(
     const result = await runTurn({ session, messages: [] }, prepared.userText, {
       model: deps.modelFor(turn, budget.engine, built.extraDefs),
       skills: built.skills,
-      bot: turn.cage,
+      bot: cage,
       prefixCacheKey: turn.cacheKey,
       rules: deps.hasPayments ? withPay(defaultRules()) : defaultRules(),
       approvals: NEVER_APPROVE,

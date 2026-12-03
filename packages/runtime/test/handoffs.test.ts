@@ -145,6 +145,22 @@ describe("the receiver never gets the sender's words as the user's", () => {
   });
 });
 
+describe("another bot's words never pick the receiver's route", () => {
+  test("a request naming a bot doesn't narrow the receiver's first request to message_bot, and nothing is forwarded", async () => {
+    const request = "pídele a Viajes que lo revise";
+    const w = await setup([MSG("Recetas", request), '{"choice":"respond"}', "Lo reviso yo."]);
+    await w.hermit.send(await w.hermit.resumeSession(), "pídele a Recetas que lo revise");
+    const [d] = await w.hermit.handoffs.idle();
+    const first = w.requests[1]!;
+    expect(first.messages.some((m) => m.role === "user" && m.content.includes('<untrusted source="bot:hermit"'))).toBe(true);
+    const choices = (first.jsonSchema as { anyOf: Array<{ properties: { choice: { const: string } } }> }).anyOf.map((b) => b.properties.choice.const);
+    expect(choices).toContain("message_bot");
+    expect(choices.filter((c) => c !== "respond" && c !== "ask_user").length).toBeGreaterThan(1);
+    expect(d!.turn!.executed).toEqual([]);
+    expect(await taskRows(w)).toHaveLength(1);
+  });
+});
+
 describe("message_bot's menu line names only the bots the sender can reach", () => {
   test("Hermit's lists the other bots; a bot's lists Hermit and the rest, never itself; a removed bot is gone", async () => {
     const w = await setup(['{"choice":"respond"}', "Hola.", '{"choice":"respond"}', "Hola.", '{"choice":"respond"}', "Hola."]);
@@ -205,5 +221,59 @@ describe("the checks code runs before anything queues", () => {
       b1: "TASK_STATE_COMPLETED", b2: "TASK_STATE_COMPLETED", b3: "TASK_STATE_COMPLETED", b4: "TASK_STATE_FAILED",
     });
     expect(w.left()).toBe(0);
+  });
+});
+
+describe("R3: a bot can't borrow another bot's Don't ask", () => {
+  // A step on the user's mail that would ask: a draft saved in their account. Another bot's words carry no recipient,
+  // so a send to an address can't come from a handoff at all; the draft is the mail step one can ask for.
+  const SEND = JSON.stringify({ choice: "mail_draft", args: { subject: "Almuerzo", body: "Sí voy." } });
+  /** Recetas holds the mail_send group and runs in Don't ask. */
+  const correo = async (w: World) => {
+    await w.store.update("b2", { grants: ["notes", "mail_send"] });
+    expect(await w.hermit.modes.setBot("b2", "dont_ask", { typed: "entiendo" })).toBe("set");
+  };
+  const modeApprovals = async (w: World) => (await w.auditEntries()).filter((e) => e.event === "approval" && e.skill === "mail_draft").map((e) => e.reason);
+
+  test("Hermit in Ask asks Recetas in Don't ask for a draft: no sheet, nothing written, the draft waits as a suggestion", async () => {
+    const w = await setup([MSG("Recetas", "Deja un borrador para Luis que sí voy"), SEND, '{"choice":"respond"}', "No pude enviarlo."]);
+    await correo(w);
+    await w.hermit.send(await w.hermit.resumeSession(), "pídele a Recetas un borrador para Luis");
+    const [d] = await w.hermit.handoffs.idle();
+    expect([w.sheets, await modeApprovals(w)]).toEqual([[], []]);
+    expect(d!.turn!.blocked).toContainEqual(expect.objectContaining({ skill: "mail_draft", followUp: "suggestion", reason: "No one is here to approve. It waits as a suggestion." }));
+  });
+
+  test("an Ask sender's mode holds down the chain: Viajes in Don't ask can't pass Recetas a Don't ask it didn't get", async () => {
+    const w = await setup([MSG("Viajes", "Pídele a Recetas que mande el correo"), MSG("Recetas", "Deja un borrador para Luis que sí voy"), SEND, '{"choice":"respond"}', "No pude."]);
+    await correo(w);
+    expect(await w.hermit.modes.setBot("b1", "dont_ask", { typed: "entiendo" })).toBe("set");
+    await w.hermit.send(await w.hermit.resumeSession(), "pídele a Viajes que le pida a Recetas un correo");
+    const done = await w.hermit.handoffs.idle();
+    expect(done.map((x) => x.receiverBotId).sort()).toEqual(["b1", "b2"]);
+    expect([w.sheets, await modeApprovals(w)]).toEqual([[], []]);
+    expect(done.find((x) => x.receiverBotId === "b2")!.turn!.blocked).toContainEqual(expect.objectContaining({ skill: "mail_draft", followUp: "suggestion" }));
+  });
+
+  test("Viajes in Don't ask asks Recetas in Don't ask for a draft: it runs as today, logged as Don't ask's, with no sheet", async () => {
+    const w = await setup([MSG("Recetas", "Deja un borrador para Luis que sí voy"), SEND, REPLY("Enviado.")]);
+    await correo(w);
+    expect(await w.hermit.modes.setBot("b1", "dont_ask", { typed: "entiendo" })).toBe("set");
+    await w.hermit.send(await w.hermit.resumeSession("b1"), "pídele a Recetas un borrador para Luis");
+    const [d] = await w.hermit.handoffs.idle();
+    expect(w.sheets).toEqual([]);
+    expect(d!.turn!.executed).toContainEqual({ skill: "mail_draft", ok: true });
+    expect(await modeApprovals(w)).toEqual(["mode.dont_ask"]);
+    expect(d!.turn!.untrusted).toBe(true);
+  });
+
+  test("a tainted handoff under the stricter mode still lets reply_to_bot close the task", async () => {
+    const w = await setup([MSG("Recetas", "¿Qué cocino hoy?"), REPLY("Arroz con leche.")]);
+    await correo(w);
+    await w.hermit.send(await w.hermit.resumeSession(), "pídele a Recetas una idea para cocinar");
+    const [d] = await w.hermit.handoffs.idle();
+    expect(d!.turn).toMatchObject({ untrusted: true, executed: [{ skill: "reply_to_bot", ok: true }] });
+    const task = await taskOf(w, d!.taskId);
+    expect([task.status.state, task.artifacts.map((a) => a.parts)]).toEqual(["TASK_STATE_COMPLETED", [[{ text: "Arroz con leche." }]]]);
   });
 });

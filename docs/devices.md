@@ -89,7 +89,8 @@ On an iPhone, Hermit is still missing pieces. Today:
 - Nothing of Hermit's goes into an iCloud or computer backup: its database, the model and QVAC's caches are excluded
   from backup, and its Keychain entries are kept on this phone only. Restoring a backup onto a phone starts Hermit
   empty, and it downloads the model again. A backup made before this change may still hold them.
-- A stopped model download starts again from zero.
+- A model download that stops because Hermit went to the background or the connection dropped picks up where it
+  stopped. One that fails any other way, such as a server error, starts again from zero.
 - iOS thermal states are mapped onto Android's scale: nominal 0, fair 1, serious 3, critical 4. An iPhone report keeps
   both: the mapped state, and iOS's own name for it.
 

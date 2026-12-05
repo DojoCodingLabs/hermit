@@ -1001,8 +1001,9 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
     };
   };
 
-  /** HM-BOT-02: what a bot can't do, in code's words, by the group of the skill it lacks, or the switch for message_bot (#201). Without the copy, the model words it. */
+  /** HM-BOT-02: what a bot can't do, in code's words, by the group of the skill it lacks, or a skill-specific reply. Without the copy, the model words it. */
   const withheldAnswer = (turn: BotTurn, skill: SkillId, language: "es-419" | "en"): string | undefined => {
+    if (skill === "create_bot") return ports.copy?.(language, "HM-BOT-02.makeBotInHermit");
     if (skill === "message_bot") return ports.copy?.(language, "HM-BOT-02.handoff.off");
     const group = turn.withheld.find((s) => s.id === skill)?.group;
     if (!group || !ports.copy) return undefined;

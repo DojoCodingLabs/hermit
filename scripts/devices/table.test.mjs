@@ -30,6 +30,8 @@ const faster = () => {
   return r;
 };
 
+const cloneReport = () => JSON.parse(JSON.stringify(GOOD));
+
 test("no reports: the table says so", () => {
   assert.equal(renderTable([]), "No reports yet. Run the Device lab and file yours: the steps are above.");
 });
@@ -45,6 +47,66 @@ test("one row per report, fastest first, with the plan's numbers in plain units"
   assert.equal(lines[2], "| Samplemaker SM-200 | SC-77 | 7.5 GB | Android 15 (API 35) | 4 | 35.3 | 1.3 s | 11/12 | 31.0 s | 47.0 s | battery saver on | 0.1.0 | 2026-11-25 | [json](../data/devices/samplemaker-sm-200-bbbbbbbb.json) |");
   assert.equal(lines[3], "| Examplecorp EX-1000 | Examplechip XC9000 | 7.5 GB | Android 15 (API 35) | 4 | 18.4 | 4.8 s | 11/12 | 31.0 s | 47.0 s | paused once for heat | 0.1.0 | 2026-11-25 | [json](../data/devices/examplecorp-ex-1000-aaaaaaaa.json) |");
   assert.equal(lines.length, 4);
+});
+
+test("notes mark a low-RAM device", () => {
+  const report = cloneReport();
+  report.device.lowRam = true;
+  report.run.thermalPauses = 0;
+  const table = renderTable([{ file: "invented-low-ram.json", issue: 8, report }]);
+  assert.match(table, /\| low-RAM device \|/);
+});
+
+test("notes report three thermal pauses", () => {
+  const report = cloneReport();
+  report.run.thermalPauses = 3;
+  const table = renderTable([{ file: "invented-three-pauses.json", issue: 9, report }]);
+  assert.match(table, /\| paused 3 times for heat \|/);
+});
+
+test("notes list battery saver, low RAM, and multiple pauses in order", () => {
+  const report = cloneReport();
+  report.runtime.batterySaver = true;
+  report.device.lowRam = true;
+  report.run.thermalPauses = 2;
+  const table = renderTable([{ file: "invented-combined-notes.json", issue: 10, report }]);
+  assert.match(table, /\| battery saver on, low-RAM device, paused 2 times for heat \|/);
+});
+
+test("equal speeds sort by phone name from A to Z", () => {
+  const aster = cloneReport();
+  aster.device.manufacturer = "Aster Labs";
+  aster.device.model = "Nova-1";
+  aster.speed.tokensPerSecond = 20;
+  const cedar = cloneReport();
+  cedar.device.manufacturer = "Cedar Devices";
+  cedar.device.model = "Pine-2";
+  cedar.speed.tokensPerSecond = 20;
+  const lines = renderTable([
+    { file: "a-cedar.json", issue: 11, report: cedar },
+    { file: "z-aster.json", issue: 12, report: aster },
+  ]).split("\n");
+  assert.match(lines[2], /^\| Aster Labs Nova-1 \|/);
+  assert.match(lines[3], /^\| Cedar Devices Pine-2 \|/);
+});
+
+test("equal speeds and the same phone put the newer run first", () => {
+  const newer = cloneReport();
+  newer.device.manufacturer = "Samplemaker";
+  newer.device.model = "SM-200";
+  newer.speed.tokensPerSecond = 20;
+  newer.run.date = "2026-11-26";
+  const older = cloneReport();
+  older.device.manufacturer = "Samplemaker";
+  older.device.model = "SM-200";
+  older.speed.tokensPerSecond = 20;
+  older.run.date = "2026-11-24";
+  const lines = renderTable([
+    { file: "z-newer.json", issue: 13, report: newer },
+    { file: "a-older.json", issue: 14, report: older },
+  ]).split("\n");
+  assert.match(lines[2], /\| 2026-11-26 \|/);
+  assert.match(lines[3], /\| 2026-11-24 \|/);
 });
 
 test("an iPhone shows its model identifier and iOS version, and a version 1 report reads as Android", () => {

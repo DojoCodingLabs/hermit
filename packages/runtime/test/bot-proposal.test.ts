@@ -12,7 +12,7 @@ import type { EngineRequest } from "@hermit/model";
 import type { BotProposalView } from "../src/bot-api.ts";
 import { createBotProposals, PROPOSAL_TTL_MS } from "../src/bot-proposals.ts";
 import { createBotsApi, type BotProposals } from "../src/bots.ts";
-import { asInput, copy, TRAVEL_ARGS, menuIn, NOW, propose, proposeAfterReadingMessages, setup, unusedAlone } from "./bot-harness.ts";
+import { asInput, copy, TRAVEL_ARGS, NOW, propose, proposeAfterReadingMessages, setup, unusedAlone } from "./bot-harness.ts";
 
 /** The choices a two-stage pick offered the model (connect.test.ts's reading of its grammar). */
 const choicesIn = (req: EngineRequest) => ((req.jsonSchema as { anyOf?: Array<{ properties: { choice: { const: string } } }> } | undefined)?.anyOf ?? []).map((b) => b.properties.choice.const);
@@ -77,9 +77,14 @@ test("a proposal from a tainted turn needs review", async () => {
   expect(await w.hermit.bots.create(asInput(p), { offerId: p.offerId })).toEqual({ kind: "refused", reason: "needs_review" });
   expect((await w.hermit.bots.create(asInput(p), { offerId: p.offerId, reviewed: true })).kind).toBe("done");
 });
-test("only Hermit can propose bots", async () => {
-  const w = await setup(['{"choice":"create_bot","args":{"name":"x","role":"y"}}', '{"choice":"respond"}', "No."]);
-  const view = await w.hermit.send(await w.hermit.resumeSession("b1"), "créame un bot");
+test.each([
+  ["créame un bot de recetas", "Los bots nuevos se crean en el chat de Hermit o en tu lista de bots, con Crear un bot."],
+  ["make me a bot for my recipes", "New bots are made in Hermit's chat, or in your list of bots with Create a bot."],
+])("Viajes redirects bot creation without calling the model: %s", async (message, expected) => {
+  const w = await setup([]);
+  const view = await w.hermit.send(await w.hermit.resumeSession("b1"), message);
+  expect(w.requests).toHaveLength(0);
+  expect(view).toMatchObject({ kind: "reply", text: expected });
   expect(view).not.toHaveProperty("botProposal");
 });
 test("granting mail send on a proposal needs the fingerprint at Create", async () => {
@@ -184,10 +189,9 @@ describe("ruling 5: only Hermit, the primary bot, holds create_bot", () => {
   test("a bot holding every group, in Don't ask, is never offered it and proposes nothing", async () => {
     const w = await setup([]);
     await w.store.create({ id: "b3", name: "Todo", role: "Haces de todo.", grants: [...SKILL_GROUPS], sources: { sites: [], connectors: [] }, mode: "dont_ask" });
-    w.say(JSON.stringify({ choice: "create_bot", args: TRAVEL_ARGS }), '{"choice":"respond"}', "No.");
     const view = await w.hermit.send(await w.hermit.resumeSession("b3"), "créame un bot que planee mis viajes");
     expect(view).not.toHaveProperty("botProposal");
-    expect(menuIn(w.requests[0]!)).not.toContain("create_bot");
+    expect(w.requests).toHaveLength(0);
     expect((await w.hermit.bots.roster()).rows.map((r) => r.bot.id).sort()).toEqual(["b1", "b2", "b3", "hermit"]);
   });
 });

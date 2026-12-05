@@ -307,6 +307,7 @@
   "HM-CHAT-01.can.need.calendar": "acceso a tu calendario",
   "HM-CHAT-01.can.need.search": "un buscador",
   "HM-CHAT-01.can.need.mail": "una cuenta de correo",
+  "HM-BOT-02.makeBotInHermit": "Los bots nuevos se crean en el chat de Hermit o en tu lista de bots, con Crear un bot.",
   "HM-BOT-02.withheld": "No tengo permiso para {what}. Puedes dármelo en los ajustes de este bot, o pedírselo a Hermit.",
   "HM-BOT-02.what.calendar": "ver ni crear eventos en tu calendario",
   "HM-BOT-02.what.reminders": "crear ni ver recordatorios",

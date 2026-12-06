@@ -1,7 +1,8 @@
 import { heldGroups, MAX_BOT_NAME_CHARS, RESERVED_GROUPS, SKILL_GROUPS, type Bot, type SkillGroup } from "./bots.ts";
 import { quoteSafe } from "./quote.ts";
 
-/** A2A 1.0 schema version emitted for in-process bot cards (spec 6.3). */
+/** The version of the card itself, as A2A 1.0 defines `AgentCard.version` ("The version of the agent"). The protocol
+ *  version is a binding field (`AgentInterface.protocolVersion`), not this one. */
 export const AGENT_CARD_VERSION = "1.0";
 export const MAX_CARD_DESCRIPTION_CHARS = 200;
 

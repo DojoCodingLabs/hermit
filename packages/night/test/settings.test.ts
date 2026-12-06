@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
-  blockers, briefingDate, briefingTime, DEFAULT_NIGHT_SETTINGS, inWindow, nextWindowStart, parseNightSettings, UNKNOWN_DEVICE, validateNightSettings,
+  blockers, briefingDate, briefingTime, DEFAULT_NIGHT_SETTINGS, inWindow, localMinutes, nextWindowStart, parseNightSettings, UNKNOWN_DEVICE, validateNightSettings,
   type DeviceState, type NightSettings,
 } from "../src/index.ts";
 
@@ -50,6 +50,81 @@ describe("night shift settings (HM-NIGHT-01, US-NIGHT-01)", () => {
     expect(briefingTime("2026-11-14", "07:00", TZ)).toBe(at(7));
     expect(nextWindowStart(at(12), TZ, w)).toBe(at(23));
     expect(nextWindowStart(at(2), TZ, w)).toBe(at(23));
+  });
+});
+
+describe("the window and the briefing on the nights the clock changes (#222)", () => {
+  const w = { start: "23:00", end: "05:00" };
+  const NY = "America/New_York";
+  const SANTIAGO = "America/Santiago";
+
+  test("New York in spring: inWindow at local 01:30 and 03:30 on March 8, and not at 05:30", () => {
+    // 2026-03-08T06:30Z is local 01:30 EST; the clock jumps 02:00 to 03:00 at 07:00Z.
+    expect(inWindow(Date.UTC(2026, 2, 8, 6, 30), NY, w)).toBe(true);
+    // 2026-03-08T07:30Z is local 03:30 EDT.
+    expect(inWindow(Date.UTC(2026, 2, 8, 7, 30), NY, w)).toBe(true);
+    // 2026-03-08T09:30Z is local 05:30 EDT, past the window end.
+    expect(inWindow(Date.UTC(2026, 2, 8, 9, 30), NY, w)).toBe(false);
+  });
+
+  test("New York in autumn: inWindow at local 01:30 and 03:30 on November 1, and not at 05:30", () => {
+    // 2026-11-01T05:30Z is local 01:30 EDT; the clock falls back 02:00 to 01:00 at 06:00Z.
+    expect(inWindow(Date.UTC(2026, 10, 1, 5, 30), NY, w)).toBe(true);
+    // 2026-11-01T06:30Z is local 01:30 EST, the repeated hour.
+    expect(inWindow(Date.UTC(2026, 10, 1, 6, 30), NY, w)).toBe(true);
+    // 2026-11-01T08:30Z is local 03:30 EST.
+    expect(inWindow(Date.UTC(2026, 10, 1, 8, 30), NY, w)).toBe(true);
+    // 2026-11-01T10:30Z is local 05:30 EST, past the window end.
+    expect(inWindow(Date.UTC(2026, 10, 1, 10, 30), NY, w)).toBe(false);
+  });
+
+  test("New York: briefingTime gives 07:00 local with each change morning offset", () => {
+    expect(briefingTime("2026-03-08", "07:00", NY)).toBe(Date.UTC(2026, 2, 8, 11, 0)); // local 07:00 EDT
+    expect(briefingTime("2026-11-01", "07:00", NY)).toBe(Date.UTC(2026, 10, 1, 12, 0)); // local 07:00 EST
+  });
+
+  test("New York: nextWindowStart from local noon on a change day gives 23:00 local that evening", () => {
+    // 2026-03-08T16:00Z is local noon EDT; that evening 23:00 local is 2026-03-09T03:00Z.
+    expect(nextWindowStart(Date.UTC(2026, 2, 8, 16, 0), NY, w)).toBe(Date.UTC(2026, 2, 9, 3, 0));
+    // 2026-11-01T17:00Z is local noon EST; that evening 23:00 local is 2026-11-02T04:00Z.
+    expect(nextWindowStart(Date.UTC(2026, 10, 1, 17, 0), NY, w)).toBe(Date.UTC(2026, 10, 2, 4, 0));
+  });
+
+  test("New York: localMinutes is 90 for both instants that read 01:30 on November 1", () => {
+    expect(localMinutes(Date.UTC(2026, 10, 1, 5, 30), NY)).toBe(90); // local 01:30 EDT
+    expect(localMinutes(Date.UTC(2026, 10, 1, 6, 30), NY)).toBe(90); // local 01:30 EST
+  });
+
+  test("Santiago in autumn: inWindow at local 23:30 and 02:00 on the night of April 4 to 5", () => {
+    // 2026-04-05T02:30Z is local 23:30 on April 4 (UTC-3); the clock goes back to 23:00 (UTC-4) at 03:00Z.
+    expect(inWindow(Date.UTC(2026, 3, 5, 2, 30), SANTIAGO, w)).toBe(true);
+    // 2026-04-05T03:30Z is local 23:30 on April 4 again (UTC-4), the repeated hour.
+    expect(inWindow(Date.UTC(2026, 3, 5, 3, 30), SANTIAGO, w)).toBe(true);
+    // 2026-04-05T06:00Z is local 02:00 on April 5 (UTC-4).
+    expect(inWindow(Date.UTC(2026, 3, 5, 6, 0), SANTIAGO, w)).toBe(true);
+  });
+
+  test("Santiago in spring: inWindow at local 23:30 and 02:00 on the night of September 5 to 6", () => {
+    // 2026-09-06T03:30Z is local 23:30 on September 5 (UTC-4); the clock jumps 00:00 to 01:00 at 04:00Z.
+    expect(inWindow(Date.UTC(2026, 8, 6, 3, 30), SANTIAGO, w)).toBe(true);
+    // 2026-09-06T05:00Z is local 02:00 on September 6 (UTC-3).
+    expect(inWindow(Date.UTC(2026, 8, 6, 5, 0), SANTIAGO, w)).toBe(true);
+  });
+
+  test("Santiago: briefingDate for an instant inside the window is the morning the window ends on", () => {
+    // 2026-04-05T03:30Z is local 23:30 on April 4; its night ends the morning of April 5.
+    expect(briefingDate(Date.UTC(2026, 3, 5, 3, 30), SANTIAGO, w)).toBe("2026-04-05");
+    // 2026-04-05T06:00Z is local 02:00 on April 5.
+    expect(briefingDate(Date.UTC(2026, 3, 5, 6, 0), SANTIAGO, w)).toBe("2026-04-05");
+    // 2026-09-06T03:30Z is local 23:30 on September 5; its night ends the morning of September 6.
+    expect(briefingDate(Date.UTC(2026, 8, 6, 3, 30), SANTIAGO, w)).toBe("2026-09-06");
+    // 2026-09-06T05:00Z is local 02:00 on September 6.
+    expect(briefingDate(Date.UTC(2026, 8, 6, 5, 0), SANTIAGO, w)).toBe("2026-09-06");
+  });
+
+  test("Santiago: briefingTime gives 07:00 local the next morning with that morning offset", () => {
+    expect(briefingTime("2026-04-05", "07:00", SANTIAGO)).toBe(Date.UTC(2026, 3, 5, 11, 0)); // local 07:00 (UTC-4)
+    expect(briefingTime("2026-09-06", "07:00", SANTIAGO)).toBe(Date.UTC(2026, 8, 6, 10, 0)); // local 07:00 (UTC-3)
   });
 });
 

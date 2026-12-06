@@ -6,3 +6,7 @@ test("every outcome has a copy key under common.outcome (CT-04)", () => {
   expect(isOutcome("stale")).toBe(true);
   expect(isOutcome("segfault")).toBe(false);
 });
+
+test("Boost has its own outcome: the computer didn't answer (#54 point 5)", () => {
+  expect(isOutcome("boost_unavailable")).toBe(true);
+});

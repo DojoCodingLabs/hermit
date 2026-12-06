@@ -12,6 +12,8 @@ export const OUTCOMES = [
   "offline",
   "permission_missing",
   "over_cap",
+  // #54 point 5: the paired computer (Boost) didn't connect in 10 s, sent no token for 30 s, went away or refused.
+  "boost_unavailable",
 ] as const;
 
 export type Outcome = (typeof OUTCOMES)[number];

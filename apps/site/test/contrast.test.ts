@@ -36,12 +36,12 @@ const TEXT: Array<[string, string]> = [
   ["deep-text", "deep-bg"], ["deep-soft", "deep-bg"], ["deep-accent", "deep-bg"],
   ["deep-text", "deep-raised"], ["deep-soft", "deep-raised"],
   ["code-text", "code-bg"], ["code-prompt", "code-bg"],
-  ["text", "app-canvas"], ["text", "app-you"], ["app-hermit-text", "app-hermit"],
+  ["caution", "raised"], ["text", "app-canvas"], ["text", "app-you"], ["app-hermit-text", "app-hermit"],
   ["text", "app-sheet"], ["text-soft", "app-sunken"], ["text", "app-sunken"],
 ];
 
-// [mark, surface]: the chart's two series, as non-text marks (3:1).
-const MARKS: Array<[string, string]> = [["series-generic", "deep-bg"], ["series-harness", "deep-bg"]];
+// [mark, surface]: the chart's two series, and the keys diagram's coral wall on the privacy band, as non-text marks (3:1).
+const MARKS: Array<[string, string]> = [["series-generic", "deep-bg"], ["series-harness", "deep-bg"], ["blocked", "band"], ["blocked", "raised"]];
 
 describe("contrast (WCAG 2.2 AA)", () => {
   for (const [theme, vars] of [["light", light], ["dark", dark]] as const) {
@@ -53,7 +53,7 @@ describe("contrast (WCAG 2.2 AA)", () => {
         expect(ratio(vars[fg]!, vars[bg]!), `${theme} ${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
       }
     });
-    test(`${theme} theme: chart marks at 3:1`, () => {
+    test(`${theme} theme: chart and diagram marks at 3:1`, () => {
       for (const [fg, bg] of MARKS) expect(ratio(vars[fg]!, vars[bg]!), `${theme} ${fg} on ${bg}`).toBeGreaterThanOrEqual(3);
     });
   }

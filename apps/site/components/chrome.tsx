@@ -13,6 +13,7 @@ export const SIGNATURE = {
 /** The home page's sections, in page order, as header links: [anchor id, copy key]. */
 const SECTIONS = [
   ["does", "common.navDoes"],
+  ["team", "common.navTeam"],
   ["private", "common.navPrivacy"],
   ["evals", "common.navEvals"],
   ["source", "common.navSource"],
@@ -86,20 +87,21 @@ export function Signature({ label }: { label: string }) {
 
 /**
  * The legal lines every footer ends with: the partners line while SHOW_PARTNERS is on (lib/site-config.mjs), then
- * the trademark line and the app stores' marks with their not-affiliated line.
+ * the trademark line and the app stores' marks with their not-affiliated line. A page that shows the partners line
+ * in its own content (the home page's "Built on") passes `partners={false}`, so the line appears once.
  */
-export function Legal({ lang }: { lang: Lang }) {
+export function Legal({ lang, partners = true }: { lang: Lang; partners?: boolean }) {
   const t = translator(lang);
   return (
     <div className="legal">
-      {SHOW_PARTNERS ? <Signature label={t("common.partnersLabel")} /> : null}
+      {SHOW_PARTNERS && partners ? <Signature label={t("common.partnersLabel")} /> : null}
       <p>{t("common.footerTrademark")}</p>
       <p>{t("common.footerStores")}</p>
     </div>
   );
 }
 
-export function Footer({ lang }: { lang: Lang }) {
+export function Footer({ lang, partners = true }: { lang: Lang; partners?: boolean }) {
   const t = translator(lang);
   const links: ReadonlyArray<[string, string]> = [
     [href(lang, "privacy/"), t("common.footerPrivacy")],
@@ -126,7 +128,7 @@ export function Footer({ lang }: { lang: Lang }) {
         </nav>
       </div>
       <div className="wrap">
-        <Legal lang={lang} />
+        <Legal lang={lang} partners={partners} />
       </div>
     </footer>
   );

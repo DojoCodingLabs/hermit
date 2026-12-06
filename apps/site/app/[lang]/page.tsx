@@ -1,20 +1,25 @@
-// HM-SITE-01: the joinhermit.com home page. What Hermit is, what works today and what is coming, how it
-// stays private, the harness results, the code, the device lab and the stores. No script: HTML and CSS only.
+// HM-SITE-01: the joinhermit.com home page. What Hermit is, what works today and what is coming, its bots, a reply
+// step by step, how it stays private, the harness results, the code and what it's built on, the device lab and the
+// stores. No script: HTML and CSS only.
 import type { Metadata } from "next";
 import { Fragment } from "react";
 import { BrandImage } from "../../components/brand-image";
+import { BuiltOn } from "../../components/built-on";
 import { Footer, Header } from "../../components/chrome";
 import { DeviceLab } from "../../components/device-lab";
 import { Glyph } from "../../components/glyphs";
 import { HarnessChart, HarnessStats } from "../../components/harness-chart";
 import { HeroCrab } from "../../components/hero-crab";
+import { KeyWall } from "../../components/key-wall";
 import { ApprovalPhone } from "../../components/phone";
+import { ReplyPlan } from "../../components/reply-plan";
 import { StoreBadges } from "../../components/store-badges";
+import { Team } from "../../components/team";
 import { MODEL } from "../../lib/harness";
 import { href, langOf, translator } from "../../lib/i18n";
 import { pageMetadata } from "../../lib/meta";
 import { RELEASE } from "../../lib/release";
-import { REPO_URL, repoTree } from "../../lib/site-config.mjs";
+import { REPO_URL, repoFile, repoTree } from "../../lib/site-config.mjs";
 
 type Props = { params: Promise<{ lang: string }> };
 
@@ -24,11 +29,24 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 /** What works in the code today, and what is still being built (shown under "Coming"). Copy: `<id>Title`, `<id>Body`. */
 const TODAY = ["chat", "memory", "reminders", "calendar", "whatsapp", "mail", "vault", "wallet"] as const;
-const COMING = ["bots", "routines", "companion"] as const;
+const COMING = ["routines", "companion"] as const;
+/** What Hermit connects to today, each labeled. Copy: `tool<Id>Title`, `tool<Id>Note`. */
+const TOOLS = [
+  ["Whatsapp", "today"],
+  ["Mail", "today"],
+  ["Calendar", "today"],
+  ["Web", "experimental"],
+  ["Mcp", "experimental"],
+] as const;
 /** The facts under the hero. Copy: `spec<Id>` and `spec<Id>Value`. */
 const SPECS = ["RunsOn", "Telemetry", "License", "Status"] as const;
 /** The privacy rules. Copy: `promise<Id>Title`, `promise<Id>Body`. */
-const PROMISES = ["Local", "Memory", "Ok", "Finger", "Telemetry", "Open"] as const;
+const PROMISES = ["Local", "Memory", "Telemetry", "Open"] as const;
+/** Approvals in plain words (SECURITY.md, "Approval bypass"). Copy: `rule<Id>Title`, `rule<Id>Body`. */
+const RULES = ["Cage", "Pay", "Send"] as const;
+
+/** Good first issues, for the builder call to action. */
+const GOOD_FIRST_ISSUES = `${REPO_URL}/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22`;
 
 /** Get the code and run its privacy checks. `git clone` makes a folder named after the repository. */
 const COMMANDS = [`git clone ${REPO_URL}`, `cd ${REPO_URL.split("/").pop()}`, "corepack enable", "pnpm install", "pnpm check:privacy && pnpm test"];
@@ -122,6 +140,18 @@ export default async function Home({ params }: Props) {
                 </li>
               ))}
             </ul>
+            <div className="tools">
+              <h3 className="group-label">{k("toolsLabel")}</h3>
+              <ul className="tool-strip" aria-label={k("toolsListLabel")}>
+                {TOOLS.map(([id, state]) => (
+                  <li key={id} className={state}>
+                    <span className="tool-name">{k(`tool${id}Title`)}</span>
+                    <span className="tool-note">{k(`tool${id}Note`)}</span>
+                    <span className="tool-state">{k(state === "today" ? "toolsToday" : "toolsExperimental")}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
             <h3 className="group-label coming-label">
               <span className="ring" aria-hidden="true" />
               {k("comingLabel")}
@@ -137,6 +167,10 @@ export default async function Home({ params }: Props) {
           </div>
         </section>
 
+        <Team t={t} />
+
+        <ReplyPlan t={t} />
+
         <section id="private" className="section band" aria-labelledby="private-title">
           <div className="wrap private-grid">
             <header className="section-head private-head">
@@ -148,6 +182,20 @@ export default async function Home({ params }: Props) {
               <ApprovalPhone t={t} />
             </div>
             <div className="private-body">
+              <h3 className="group-label">{k("rulesLabel")}</h3>
+              <ul className="rules">
+                {RULES.map((r) => (
+                  <li key={r} className={`rule rule-${r.toLowerCase()}`}>
+                    <span className="rule-icon" aria-hidden="true">
+                      <Glyph name={r === "Cage" ? "check" : r === "Pay" ? "fingerprint" : "arrowUpRight"} />
+                    </span>
+                    <div>
+                      <h4>{k(`rule${r}Title`)}</h4>
+                      <p>{k(`rule${r}Body`)}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
               <ul className="promises">
                 {PROMISES.map((p) => (
                   <li key={p}>
@@ -170,6 +218,9 @@ export default async function Home({ params }: Props) {
                 </a>
               </p>
             </div>
+          </div>
+          <div className="wrap">
+            <KeyWall t={t} />
           </div>
         </section>
 
@@ -203,13 +254,7 @@ export default async function Home({ params }: Props) {
                 {k("sourceTitleA")} <em>{k("sourceTitleB")}</em>
               </h2>
               <p className="section-lede">{k("sourceBody")}</p>
-              <p className="actions">
-                {star}
-                <a className="button ghost" href={`${REPO_URL}/contribute`}>
-                  {k("sourceContribute")}
-                  <span className="button-icon" aria-hidden="true"><Glyph name="arrowUpRight" /></span>
-                </a>
-              </p>
+              <p className="actions">{star}</p>
             </div>
             <figure className="terminal">
               <figcaption>{k("sourceCodeLabel")}</figcaption>
@@ -225,6 +270,24 @@ export default async function Home({ params }: Props) {
               </pre>
             </figure>
           </div>
+          <div className="wrap source-more">
+            <aside className="builder" aria-labelledby="builder-title">
+              <p className="kicker">{k("buildKicker")}</p>
+              <h3 id="builder-title" className="display">{k("buildTitle")}</h3>
+              <p>{k("buildBody")}</p>
+              <p className="actions">
+                <a className="button primary" href={repoFile("CONTRIBUTING.md")}>
+                  {k("buildGuide")}
+                  <span className="button-icon" aria-hidden="true"><Glyph name="arrowUpRight" /></span>
+                </a>
+                <a className="button ghost" href={GOOD_FIRST_ISSUES}>
+                  {k("buildIssues")}
+                  <span className="button-icon" aria-hidden="true"><Glyph name="arrowUpRight" /></span>
+                </a>
+              </p>
+            </aside>
+            <BuiltOn t={t} />
+          </div>
         </section>
 
         <DeviceLab t={t} />
@@ -239,12 +302,14 @@ export default async function Home({ params }: Props) {
               </h2>
               <p className="section-lede">{k("getBody")}</p>
               <p className="actions">
-                {star}
                 {RELEASE.published ? (
-                  <a className="button ghost" href={href(lang, "download/")}>
+                  <a className="button primary" href={href(lang, "download/")}>
                     {k("getApk")}
+                    <span className="button-icon" aria-hidden="true"><Glyph name="arrowRight" /></span>
                   </a>
-                ) : null}
+                ) : (
+                  star
+                )}
                 <a className="button ghost" href={`${REPO_URL}#build-it-yourself`}>
                   {k("getSource")}
                   <span className="button-icon" aria-hidden="true"><Glyph name="arrowUpRight" /></span>
@@ -254,7 +319,7 @@ export default async function Home({ params }: Props) {
           </div>
         </section>
       </main>
-      <Footer lang={lang} />
+      <Footer lang={lang} partners={false} />
     </>
   );
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { binaryString } from "../src/mail-socket.ts";
 import { utf8Encode } from "../src/mime.ts";
-import { decodeHeader, mailHeaderDate, quotedPrintable, readMessage } from "../src/mime-read.ts";
+import { decodeCharset, decodeHeader, headerParams, mailHeaderDate, quotedPrintable, readMessage } from "../src/mime-read.ts";
 
 /** A message as IMAP hands it over: bytes, here as a binary string. */
 const raw = (text: string) => binaryString(utf8Encode(text.replace(/\n/g, "\r\n")));
@@ -106,5 +106,80 @@ describe("reading a raw message (FR-MAIL-02, IMAP accounts)", () => {
 
   it("quoted-printable keeps a stray = and drops soft line breaks", () => {
     expect(binaryString(quotedPrintable("a=3Db=\r\nc = d=ZZ"))).toBe("a=bc = d=ZZ");
+  });
+});
+
+describe("decodeCharset (#221)", () => {
+  const enc = new TextEncoder();
+
+  it("with utf-8 in any case and with spaces it decodes UTF-8", () => {
+    for (const cs of ["utf-8", "UTF8", "  UtF-8  "]) {
+      expect(decodeCharset(enc.encode("señal"), cs)).toBe("señal");
+      expect(decodeCharset(enc.encode("acción"), cs)).toBe("acción");
+      expect(decodeCharset(enc.encode("hola 🦀"), cs)).toBe("hola 🦀");
+    }
+  });
+
+  it("with iso-8859-1, latin1 and windows-1252 the high bytes read as Windows-1252", () => {
+    const latin1 = Uint8Array.from([0x73, 0x65, 0xf1, 0x61, 0x6c]);
+    for (const cs of ["iso-8859-1", "latin1", "windows-1252"]) {
+      expect(decodeCharset(latin1, cs)).toBe("señal");
+      expect(decodeCharset(Uint8Array.from([0x80]), cs)).toBe("€");
+      expect(decodeCharset(Uint8Array.from([0x93, 0x94]), cs)).toBe("“”");
+    }
+  });
+
+  it("with no charset, or one it does not know, valid UTF-8 reads as UTF-8 and anything else falls back to Windows-1252", () => {
+    const utf8 = enc.encode("acción 🦀");
+    const latin1 = Uint8Array.from([0x73, 0x65, 0xf1, 0x61, 0x6c]);
+    for (const cs of [undefined, "x-unknown-charset"]) {
+      expect(decodeCharset(utf8, cs)).toBe("acción 🦀");
+      const fallen = decodeCharset(latin1, cs);
+      expect(fallen).toBe("señal");
+      expect(fallen).not.toContain("�");
+    }
+  });
+});
+
+describe("headerParams (#221)", () => {
+  it("splits the value from its parameters", () => {
+    const r = headerParams("text/plain; charset=UTF-8");
+    expect(r.value).toBe("text/plain");
+    expect(r.params.get("charset")).toBe("UTF-8");
+  });
+
+  it("lowercases the value and the parameter names but keeps the case of parameter values", () => {
+    const r = headerParams("TEXT/Plain; CHARSET=UTF-8; Name=Notas.TXT");
+    expect(r.value).toBe("text/plain");
+    expect(r.params.get("charset")).toBe("UTF-8");
+    expect(r.params.get("name")).toBe("Notas.TXT");
+  });
+
+  it("a semicolon inside quotes does not split and a backslash escape keeps the next character", () => {
+    // Today the quotes around a quoted value are dropped; pin it here so changing it is a choice made on purpose.
+    const r = headerParams('text/plain; name="a;b"; other="x\\"y;z"');
+    expect(r.params.get("name")).toBe("a;b");
+    expect(r.params.get("other")).toBe('x"y;z');
+    expect(r.params.size).toBe(2);
+  });
+
+  it("a repeated parameter keeps the first, a piece with no equals sign is skipped, and undefined gives nothing", () => {
+    const r = headerParams("text/plain; charset=UTF-8; foo; charset=iso-8859-1");
+    expect(r.params.get("charset")).toBe("UTF-8");
+    expect(r.params.has("foo")).toBe(false);
+    expect(r.params.size).toBe(1);
+
+    const none = headerParams(undefined);
+    expect(none.value).toBe("");
+    expect(none.params.size).toBe(0);
+  });
+
+  it("only the first 31 parameters are read", () => {
+    const many = `text/plain${Array.from({ length: 40 }, (_, i) => `; p${i}=v${i}`).join("")}`;
+    const r = headerParams(many);
+    expect(r.params.size).toBe(31);
+    expect(r.params.get("p0")).toBe("v0");
+    expect(r.params.get("p30")).toBe("v30");
+    expect(r.params.has("p31")).toBe(false);
   });
 });

@@ -8,6 +8,11 @@ import { translator } from "../lib/i18n";
 const KEY_PATTERN = /^(HM-SITE-\d{2}|common)\.[a-z][a-zA-Z0-9]*$/;
 const placeholders = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 const all = [...Object.entries(en), ...Object.entries(es)];
+const count = (v: string, ch: string) => v.split(ch).length - 1;
+const hasDoubleSpace = (v: string) => v.includes("  ");
+const hasEdgeSpace = (v: string) => /^[ \t\r\n]|[ \t\r\n]$/.test(v);
+const hasThreeDots = (v: string) => v.includes("...");
+const unbalancedMarks = (v: string) => count(v, "¿") !== count(v, "?") || count(v, "¡") !== count(v, "!");
 
 describe("site copy", () => {
   test("both languages define exactly the same keys", () => {
@@ -74,5 +79,33 @@ describe("site copy", () => {
     expect(translator("es")("HM-SITE-02.updated", { date: "x" })).toBe("Última actualización: x");
     expect(() => translator("en")("HM-SITE-09.nope")).toThrow(/Missing copy key/);
     expect(() => translator("en")("HM-SITE-02.updated")).toThrow(/needs \{date\}/);
+  });
+
+  test("the copy hygiene checks flag made up slips", () => {
+    expect(hasDoubleSpace("hola  mundo")).toBe(true);
+    expect(hasDoubleSpace("{count} {unit}")).toBe(false);
+    expect(hasEdgeSpace(" hola")).toBe(true);
+    expect(hasEdgeSpace("hola\n")).toBe(true);
+    expect(hasEdgeSpace("hola\nmundo")).toBe(false);
+    expect(hasThreeDots("espera...")).toBe(true);
+    expect(hasThreeDots("espera…")).toBe(false);
+    expect(unbalancedMarks("¿Cómo estás?")).toBe(false);
+    expect(unbalancedMarks("Cómo estás?")).toBe(true);
+    expect(unbalancedMarks("Hola!")).toBe(true);
+  });
+
+  test("no value in either language of the site has two spaces in a row, edge space or three dots", () => {
+    for (const [k, v] of all) {
+      expect(hasDoubleSpace(v), k).toBe(false);
+      expect(hasEdgeSpace(v), k).toBe(false);
+      expect(hasThreeDots(v), k).toBe(false);
+    }
+  });
+
+  test("in the site Spanish the opening marks match the closing ones in every value", () => {
+    for (const [k, v] of Object.entries(es)) {
+      expect(count(v, "¿"), k).toBe(count(v, "?"));
+      expect(count(v, "¡"), k).toBe(count(v, "!"));
+    }
   });
 });

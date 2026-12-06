@@ -177,3 +177,66 @@ describe("the biometric's name by platform (issue 128)", () => {
     }
   });
 });
+
+describe("copy hygiene", () => {
+  const count = (v: string, ch: string) => v.split(ch).length - 1;
+  const hasDoubleSpace = (v: string) => v.includes("  ");
+  const hasEdgeSpace = (v: string) => /^[ \t\r\n]|[ \t\r\n]$/.test(v);
+  const hasThreeDots = (v: string) => v.includes("...");
+  const unbalancedMarks = (v: string) => count(v, "¿") !== count(v, "?") || count(v, "¡") !== count(v, "!");
+  const all = [...Object.entries(en), ...Object.entries(es)];
+
+  test("the double space check flags made up slips and leaves single spaces alone", () => {
+    expect(hasDoubleSpace("hola  mundo")).toBe(true);
+    expect(hasDoubleSpace("hola mundo")).toBe(false);
+    // The placeholders are not text: single spaces around them are fine.
+    expect(hasDoubleSpace("{count} {unit}")).toBe(false);
+    expect(hasDoubleSpace("hola\nmundo")).toBe(false);
+  });
+
+  test("the edge space check flags a space, tab or line break at either end only", () => {
+    expect(hasEdgeSpace(" hola")).toBe(true);
+    expect(hasEdgeSpace("hola ")).toBe(true);
+    expect(hasEdgeSpace("\thola")).toBe(true);
+    expect(hasEdgeSpace("hola\n")).toBe(true);
+    // A line break inside a value is fine; only the start and the end are checked.
+    expect(hasEdgeSpace("hola\nmundo")).toBe(false);
+    expect(hasEdgeSpace("hola mundo")).toBe(false);
+  });
+
+  test("the three dots check flags three dots and leaves the ellipsis character alone", () => {
+    expect(hasThreeDots("espera...")).toBe(true);
+    expect(hasThreeDots("espera…")).toBe(false);
+    expect(hasThreeDots("uno. dos.")).toBe(false);
+  });
+
+  test("the Spanish marks check flags a question or exclamation with no opening mark", () => {
+    expect(unbalancedMarks("¿Cómo estás?")).toBe(false);
+    expect(unbalancedMarks("¡Hola!")).toBe(false);
+    expect(unbalancedMarks("¿Uno? ¡Dos!")).toBe(false);
+    expect(unbalancedMarks("sin signos")).toBe(false);
+    expect(unbalancedMarks("Cómo estás?")).toBe(true);
+    expect(unbalancedMarks("¿Cómo estás")).toBe(true);
+    expect(unbalancedMarks("Hola!")).toBe(true);
+    expect(unbalancedMarks("¡Hola")).toBe(true);
+  });
+
+  test("no value in either locale has two spaces in a row", () => {
+    for (const [k, v] of all) expect(hasDoubleSpace(v), k).toBe(false);
+  });
+
+  test("no value in either locale starts or ends with a space, tab or line break", () => {
+    for (const [k, v] of all) expect(hasEdgeSpace(v), k).toBe(false);
+  });
+
+  test("no value in either locale has three dots", () => {
+    for (const [k, v] of all) expect(hasThreeDots(v), k).toBe(false);
+  });
+
+  test("in es-419 the opening marks match the closing ones in every value", () => {
+    for (const [k, v] of Object.entries(es)) {
+      expect(count(v, "¿"), k).toBe(count(v, "?"));
+      expect(count(v, "¡"), k).toBe(count(v, "!"));
+    }
+  });
+});

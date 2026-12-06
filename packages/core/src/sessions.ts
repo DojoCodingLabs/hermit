@@ -63,6 +63,12 @@ export interface Sessions {
    * ("reply"), still stops at its cap ("cut") or was stopped by the user again ("stopped").
    */
   extendReply(sessionId: string, id: number, text: string, outcome: "reply" | "cut" | "stopped"): Promise<void>;
+  /**
+   * #107: a chat the upgrade left untitled (migration 17 added the column empty) gets its first user turn's words as
+   * its title, as `addTurn` would have named it; a chat with a title keeps it, and one with no user turn stays
+   * untitled. A second call changes nothing.
+   */
+  backfillTitles(): Promise<void>;
 }
 
 /** #95: one turn of a group's chat. `line`: a code-written line, stored as its code and the bots it names. */
@@ -104,6 +110,18 @@ export function createSessions(sql: SqlPort, now: () => number = Date.now): Sess
       // The first user words name the chat, once; a turn with no words leaves it untitled for the next one.
       const title = t.role === "user" ? quoteSafe(t.text, 60) : "";
       if (title) await sql.exec("UPDATE sessions SET title = ? WHERE id = ? AND title IS NULL", [title, sessionId]);
+    },
+    async backfillTitles() {
+      // #107: the chats migration 17 left with an empty title are named by their first user turn, as addTurn names a
+      // chat when its first words arrive; only the untitled ones, so a titled chat keeps its own words.
+      const rows = await sql.query<{ id: string; chat: string }>(
+        `SELECT s.id AS id, (SELECT t.text FROM chat_turns t WHERE t.session_id = s.id AND t.role = 'user' ORDER BY t.at, t.id LIMIT 1) AS chat
+         FROM sessions s WHERE s.title IS NULL AND EXISTS (SELECT 1 FROM chat_turns t WHERE t.session_id = s.id AND t.role = 'user')`,
+      );
+      for (const row of rows) {
+        const title = quoteSafe(row.chat, 60);
+        if (title) await sql.exec("UPDATE sessions SET title = ? WHERE id = ? AND title IS NULL", [title, row.id]);
+      }
     },
     async markTainted(sessionId, source) {
       const s = await api.load(sessionId);

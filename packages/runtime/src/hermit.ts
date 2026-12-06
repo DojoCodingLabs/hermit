@@ -1523,6 +1523,9 @@ export function createHermit(ports: HermitPorts, profile: ModelProfile): Hermit 
     },
     async init() {
       await migrate(sql);
+      // #107: a chat the upgrade left untitled (migration 17 added the column empty) gets its first user words as its
+      // title, as addTurn names a chat; a second init changes nothing.
+      await sessions.backfillTitles();
       // The autofill service's index follows the profile, also after an erase or an update (best effort).
       await vaultServices.profile?.sync().catch(() => {});
       await syncLogins().catch(() => {});

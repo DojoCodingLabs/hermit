@@ -56,6 +56,36 @@ describe("sessions and history (ENT-Session, ENT-ChatTurn)", () => {
   });
 });
 
+// #107: migration 17 added the title column empty, so the chats from before the upgrade are untitled; backfillTitles
+// names them from their first user turn, as addTurn would have.
+describe("backfillTitles (#107): a chat the upgrade left untitled gets its first user words", () => {
+  test("an untitled chat gets its first user turn's words as its title", async () => {
+    await sql.exec("INSERT INTO sessions (id, attended, tainted, started_at, bot_id) VALUES ('old', 1, 0, 1, 'hermit')");
+    await sql.exec("INSERT INTO chat_turns (session_id, role, text, untrusted, at, bot_id) VALUES ('old', 'user', 'Busca vuelos a Cusco', 0, 2, null)");
+    await sql.exec("INSERT INTO chat_turns (session_id, role, text, untrusted, at, bot_id) VALUES ('old', 'assistant', 'De Lima a Cusco.', 0, 3, null)");
+    const s = createSessions(sql);
+    expect((await s.chats("hermit")).find((c) => c.id === "old")?.title).toBeUndefined();
+    await s.backfillTitles();
+    expect((await s.chats("hermit")).find((c) => c.id === "old")?.title).toBe("Busca vuelos a Cusco");
+  });
+
+  test("a chat that already has a title keeps it", async () => {
+    await sql.exec("INSERT INTO sessions (id, attended, tainted, started_at, bot_id, title) VALUES ('kept', 1, 0, 1, 'hermit', 'Ya tenia mi titulo')");
+    await sql.exec("INSERT INTO chat_turns (session_id, role, text, untrusted, at, bot_id) VALUES ('kept', 'user', 'Busca vuelos a Cusco', 0, 2, null)");
+    const s = createSessions(sql);
+    await s.backfillTitles();
+    expect((await s.chats("hermit")).find((c) => c.id === "kept")?.title).toBe("Ya tenia mi titulo");
+  });
+
+  test("a chat with no user turn stays untitled", async () => {
+    await sql.exec("INSERT INTO sessions (id, attended, tainted, started_at, bot_id) VALUES ('quiet', 1, 0, 1, 'hermit')");
+    await sql.exec("INSERT INTO chat_turns (session_id, role, text, untrusted, at, bot_id) VALUES ('quiet', 'assistant', 'De Lima a Cusco.', 0, 2, null)");
+    const s = createSessions(sql);
+    await s.backfillTitles();
+    expect((await s.chats("hermit")).find((c) => c.id === "quiet")?.title).toBeUndefined();
+  });
+});
+
 // US-CHAT-07: the conversation is kept across restarts and can be cleared.
 describe("keep and clear the conversation (US-CHAT-07)", () => {
   test("latest finds the newest attended session after a restart", async () => {

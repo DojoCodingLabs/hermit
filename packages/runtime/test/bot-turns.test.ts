@@ -43,6 +43,15 @@ test("Hermit resumes its kept chat after the upgrade", async () => {
   expect(await w.hermit.resumeSession()).toBe("s1");
   expect((await w.hermit.transcript("s1")).entries).toEqual([{ kind: "user", text: "hola" }]);
 });
+// #107: a chat the upgrade left untitled gets its first user words as its title, and the roster's search finds it.
+test("a chat the upgrade left untitled gets its first user words as its title, and the roster finds it", async () => {
+  const w = await setupFrom16({ sessions: [["s1", 1]], turns: [["s1", "user", "Busca vuelos a Cusco"]] });
+  expect((await w.hermit.bots.chats("hermit")).find((c) => c.id === "s1")?.title).toBe("Busca vuelos a Cusco");
+  expect((await w.hermit.bots.roster({ query: "Cusco" })).rows.map((r) => r.bot.id)).toContain("hermit");
+  // A second init changes nothing.
+  await w.hermit.init();
+  expect((await w.hermit.bots.chats("hermit")).find((c) => c.id === "s1")?.title).toBe("Busca vuelos a Cusco");
+});
 test("each bot resumes its own chat", async () => {
   const w = await setup([]);
   const s = await w.hermit.resumeSession("b1");

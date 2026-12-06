@@ -8,9 +8,21 @@ import { chromium } from "playwright-core";
 import { words } from "./audit.mjs";
 import { chromiumPath } from "./browser.mjs";
 
+const USAGE = "usage: node words.mjs <dist dir> <out.json>";
 const [distArg, outArg] = process.argv.slice(2);
-if (!distArg || !outArg) throw new Error("usage: node words.mjs <dist dir> <out.json>");
+if (distArg === "--help" || distArg === "-h") {
+  console.log(USAGE);
+  process.exit(0);
+}
+if (!distArg || !outArg) {
+  console.error(USAGE);
+  process.exit(1);
+}
 const dist = resolve(distArg);
+if (!existsSync(join(dist, "index.html"))) {
+  console.error(`No index.html in ${dist}. Run pnpm build in apps/mobile/preview first, then pass that dist folder.`);
+  process.exit(1);
+}
 const types = { ".html": "text/html", ".js": "text/javascript", ".png": "image/png", ".ttf": "font/ttf" };
 const server = createServer((req, res) => {
   const path = resolve(dist, "." + decodeURIComponent(new URL(req.url, "http://x").pathname));

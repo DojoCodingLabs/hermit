@@ -49,6 +49,7 @@ Screens and adapters live in `apps/mobile`. The filled boxes are packages under 
 | [`cage`](../packages/cage) | The policy engine (`decide()`), taint, approval proofs, signed approvals for money and passwords with one-time nonces, the signed hash-chained audit log and its verification, and the views the Activity screen draws. |
 | [`model`](../packages/model) | The harness around the model. Prompts, the router, the native tool-call and two-stage formats, the quarantined reader, model profiles, the download and update rules, the device floor and the device-adaptive runtime plan. |
 | [`runtime`](../packages/runtime) | The composition root. `createHermit()` wires the database, the cage's rules, the loop, the skills, the model, the signed log, the vault, the wallet, mail, the night shift and web tasks behind the ports, plus the view models the screens render. |
+| [`boost`](../packages/boost) | The Boost wire protocol, the phone's completion engine that sends a request to the paired computer, and the computer's server that answers it. |
 | [`mail`](../packages/mail) | Email: IMAP and SMTP, Gmail and Microsoft Graph clients, MIME parsing, drafts and the mail skills. |
 | [`night`](../packages/night) | The night shift: fixed jobs (agenda, reminders, messages, mail) in unattended sessions while the phone charges, and the morning briefing they leave. Jobs only read. Anything else becomes a suggestion you approve in the morning. |
 | [`payments`](../packages/payments) | Money paths: transfer authorizations (EIP-712 and EIP-3009), x402 parsing and payment, the spending ledger and caps, and the message protocol of the wallet worklet. |
@@ -222,7 +223,7 @@ Boost is not built yet. It is planned work in [ROADMAP.md](../ROADMAP.md) and [E
 - **Task family and the gate.** A kind of task that moves from Boost to the phone when it passes on the phone the same eval that Boost passes. [PDR-026]
 - **Confidential-cloud Boost.** A Boost in a confidential cloud enclave for users without a computer. Remote attestation is shown before data moves. Planned for V3. [US-BOOST-04]
 
-The wire protocol and the computer-side stack are still open. They are decided in the Boost design issues.
+The wire protocol is decided (see [issue #54](https://github.com/DojoCodingLabs/hermit/issues/54)) and built in [`packages/boost`](../packages/boost). The computer-side app and pairing are still open (see [issue #52](https://github.com/DojoCodingLabs/hermit/issues/52) and [issue #53](https://github.com/DojoCodingLabs/hermit/issues/53)).
 
 ## Where to go next
 

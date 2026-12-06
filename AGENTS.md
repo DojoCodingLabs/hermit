@@ -129,6 +129,7 @@ Each part has one job.
 | `packages/agent` | The turn loop: pick a skill, fill it, repair it, ask the cage, wait for approval, run, log. |
 | `packages/model` | Everything between the loop and the on-device model: prompts, the router, model profiles, the pinned download manifest and the plan for each device. |
 | `packages/runtime` | The app's logic without the screens: chat state, the approval bridge, settings, the vault, the wallet and web tasks, wired from the other packages. |
+| `packages/boost` | The Boost wire protocol, the phone's completion engine that sends a request to the paired computer, and the computer's server that answers it. |
 | `packages/connectors` | Connector specs and the one runtime that runs them, OAuth with PKCE, the MCP client and the relay protocol. Credentials stay on the phone. |
 | `packages/mail` | Email: Gmail, Microsoft Graph, IMAP and SMTP behind ports, and the mail skills. |
 | `packages/night` | The night shift: jobs that run while the phone charges, under the cage's rules for when nobody is there, and the morning briefing. |

@@ -474,10 +474,18 @@ describe("a question never becomes an action (Task 19 review C1, I1)", () => {
   test.each([
     ["abre mis mensajes de WhatsApp", ["read_messages"]],
     ["open my WhatsApp messages from Ana Prueba", ["read_messages"]],
+    ["open my WhatsApp messages with Ana Prueba", ["read_messages"]],
     ["read my WhatsApp messages", ["read_messages"]],
   ])("%s reads, as on master", (text, expected) => {
     expect(route(text)).toEqual(expected);
     expect(route(text)).not.toContain("open_whatsapp_chat");
+  });
+  test.each([
+    "abre WhatsApp con Carlos Demo",
+    "open WhatsApp with Carlos Demo",
+  ])("%s routes to opening a WhatsApp chat, forced", (text) => {
+    expect(route(text)).toEqual(["open_whatsapp_chat"]);
+    expect(routeIntent(text, all).force).toBe(true);
   });
 });
 

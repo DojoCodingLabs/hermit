@@ -52,6 +52,14 @@ const QUESTION = /[?¿]/;
 const sending = (extra: RegExp) => ({ test: (t: string) => !QUESTION.test(t) && SEND.test(t) && extra.test(t) });
 const PHONE_NUMBER = /\+?\d(?:[\s().-]{0,2}\d){6,}/;
 const imperative = (verbs: string) => new RegExp(`^\\s*(?:(?:please|pls|can you|could you|porfa|por favor)[,\\s]+)?(?:${verbs})(?![\\p{L}])`, "iu");
+const OPEN_WHATSAPP_CHAT = {
+  test: (text: string) =>
+    !QUESTION.test(text) &&
+    !/(?<![\p{L}])(?:messages?|mensajes?)(?![\p{L}])/iu.test(text) &&
+    imperative("open|abr[eí]|abrir|abra|abran|ábreme|abreme|abrime").test(text) &&
+    WHATSAPP.test(text) &&
+    /(?<![\p{L}])(?:with|con|chat|conversation|conversaci[oó]n)(?![\p{L}])/iu.test(text),
+};
 
 const ALARM = phrase(String.raw`wake me( up)?|despi[eé]rta(me)?|despertame|(pon|ponme|poneme|p[oó]n|set|crea|programa|configura)(\s+\S+){0,2}\s+(una\s+|an?\s+)?(alarma|alarm)|alarma (para|a) las|alarm (for|at)`);
 
@@ -74,6 +82,7 @@ const INTENT_HINTS:{ alarm: Hint; contact: Hint; apps: readonly Hint[] } = {
     skills: ["add_contact"], force: true, needs: "add_contact",
   },
   apps: [
+    { pattern: OPEN_WHATSAPP_CHAT, skills: ["open_whatsapp_chat"], force: true, needs: "open_whatsapp_chat" },
     { pattern: sending(/(?<![\p{L}])(?:sms|mensaje de texto|text message)(?![\p{L}])/iu), skills: ["compose_sms"], force: true, needs: "compose_sms" },
     { pattern: { test: (t) => imperative("e-?mail").test(t) || sending(/(?<![\p{L}])(?:correo|e-?mail|mail|imeil)(?![\p{L}])/iu).test(t) }, skills: ["compose_email"], force: true, needs: "compose_email" },
     // US-APP-01: a number the user gave goes straight to a new WhatsApp chat; a name may be a chat read_messages knows.

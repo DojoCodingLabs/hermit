@@ -11,6 +11,7 @@ import { writeReport } from "./validate.mjs";
 
 const GOOD = JSON.parse(readFileSync(new URL("./fixtures/good-report.json", import.meta.url), "utf8"));
 const SCRIPT = fileURLToPath(new URL("./plans.mjs", import.meta.url));
+const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
 /** The fixture with a planned speed and a sweep of [threads, tokens per second] pairs. */
 const report = (planned, sweep, change = () => {}) => {
@@ -124,3 +125,23 @@ test("the CLI reads checked data files and only prints", () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("the CLI prints the usage for --help and exits 0", () => {
+  const out = execFileSync(process.execPath, [SCRIPT, "--help"], { cwd: ROOT, encoding: "utf8" });
+  assert.match(out, /^usage:/);
+  assert.match(out, /node scripts\/devices\/plans\.mjs \[--data DIR\]/);
+});
+
+test("the CLI prints the usage for -h and exits 0", () => {
+  const out = execFileSync(process.execPath, [SCRIPT, "-h"], { cwd: ROOT, encoding: "utf8" });
+  assert.match(out, /^usage:/);
+});
+
+for (const args of [["--chek"], ["extra"], ["--data"], ["--data", "--help-me"]]) {
+  test(`the CLI refuses ${args.join(" ")}: usage, exit 1, no stack trace`, () => {
+    assert.throws(
+      () => execFileSync(process.execPath, [SCRIPT, ...args], { cwd: ROOT, stdio: "pipe", encoding: "utf8" }),
+      (err) => err.status === 1 && /usage:/.test(err.stderr),
+    );
+  });
+}

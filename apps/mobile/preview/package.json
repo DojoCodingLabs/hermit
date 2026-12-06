@@ -7,7 +7,7 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node --test device-lab.test.mjs browser.test.mjs",
+    "test": "node --test device-lab.test.mjs browser.test.mjs pick.test.mjs",
     "shoot": "node shoot.mjs",
     "compress": "python3 -c \"import glob; from PIL import Image; [Image.open(f).convert('RGB').quantize(colors=256, dither=Image.Dither.NONE).save(f, optimize=True) for f in glob.glob('out/screens/*.png')]\"",
     "clips": "node clips.mjs",

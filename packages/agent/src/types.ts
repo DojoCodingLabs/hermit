@@ -19,7 +19,8 @@ export interface SkillResult {
   ask?: string;
   /**
    * The answer, written by code from trusted copy (read_web's cited summary, or why a page couldn't be read). The turn
-   * ends with it, word for word, kept marked untrusted when the result is; the model writes nothing after it.
+   * ends with it, word for word, kept marked untrusted when the result is; the model writes nothing after it. In a bot's
+   * turn alone (#199), a read's reply waits while the model may only save notes, then ends the turn the same way.
    */
   reply?: string;
   /**

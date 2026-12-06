@@ -65,6 +65,9 @@ const READ_TEXT_MAX = 64 * 1024;
  */
 const OTHERS_WORDS: readonly SkillGroup[] = ["messages_read", "mail_read"];
 
+/** #199: the one skill that may follow a read's reply in a bot's turn alone. */
+const NOTE = "remember";
+
 /** The skill reads others' words: its group says so, or, with no group, it comes from a connector or an MCP server. */
 const readsOthers = (runtime: SkillRuntime) => (runtime.def.group !== undefined ? OTHERS_WORDS.includes(runtime.def.group) : runtime.source !== undefined);
 
@@ -245,7 +248,20 @@ export async function runTurn(
     deps.audit.append({ ts: deps.now(), sessionId: session.id, ...input, ...(deps.bot ? { bot: deps.bot.botId } : {}) });
   // A name couldn't be looked up because the contacts permission is off (PDR-028): the chat may offer it.
   let offer = false;
-  const done = (r: TurnOutcome): TurnResult => ({ ...r, ...(offer && (r.kind === "final" || r.kind === "needs_user") ? { offer: "contacts" as const } : {}), events, messages });
+  /**
+   * #199: the reply a read wrote in a bot's turn with nobody there (a routine, a handoff). Spec 6.4.1: alone, a bot reads
+   * its own sources and saves notes about them. So the turn doesn't end on the reply at once: the next steps may only
+   * save notes (remember keeps the session's taint and reads, so the note is marked as read from the web), and the
+   * turn then ends on the same reply, code's words. Any other pick, words included, ends it there and runs nothing:
+   * what the page said still can't pick anything but a note. A step that fails after it (the model, a note's arguments,
+   * the step budget) still ends on the reply: the read itself was done.
+   */
+  let heldReply: { text: string; untrusted: boolean } | undefined;
+  const done = (r: TurnOutcome): TurnResult => r.kind === "error" && heldReply ? endOnHeld(heldReply) : ({ ...r, ...(offer && (r.kind === "final" || r.kind === "needs_user") ? { offer: "contacts" as const } : {}), events, messages });
+  const endOnHeld = (h: { text: string; untrusted: boolean }): TurnResult => {
+    messages.push(h.untrusted ? { role: "assistant", content: h.text, untrusted: true } : { role: "assistant", content: h.text });
+    return done({ kind: "final", text: h.text });
+  };
   const { signal } = deps;
   const isStopped = () => signal?.aborted === true;
   const withSignal = signal ? { signal } : {};
@@ -290,6 +306,7 @@ export async function runTurn(
     } catch {
       return isStopped() ? halt() : done({ kind: "error", code: "model_error" });
     }
+    if (heldReply && repairSkillName(picked.choice, menu)?.name !== NOTE) return endOnHeld(heldReply);
 
     if (picked.choice === "respond") {
       let reply: ReplyText;
@@ -636,6 +653,10 @@ export async function runTurn(
       messages.push({ role: "tool", content: wrapUntrusted(seen, def.id, deps.newId()), untrusted: true, ...answered });
     } else {
       messages.push({ role: "tool", content: redactFound(result.modelText, found), ...answered });
+    }
+    if (result.reply !== undefined && result.ok && session.unattended && deps.bot && (def.risk === "read" || def.risk === "network")) {
+      heldReply = { text: result.reply, untrusted };
+      continue;
     }
     if (result.reply !== undefined) {
       messages.push(untrusted ? { role: "assistant", content: result.reply, untrusted: true } : { role: "assistant", content: result.reply });

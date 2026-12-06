@@ -6,6 +6,7 @@ import { runTurn } from "../src/loop.ts";
 import { searchWebSkills } from "../src/search-skills.ts";
 import type { SkillRuntime } from "../src/types.ts";
 import { readWebSkills } from "../src/web-skills.ts";
+import { memorySkills } from "../src/memory-skills.ts";
 import { harness, type Step } from "./helpers.ts";
 
 const READ_WEB = skillById("read_web")!;
@@ -547,5 +548,70 @@ describe("the signed log names the bot", () => {
     await turn(plain, "lee mis mensajes y dile a Ana que voy tarde");
     expect(plain.audit.length).toBe(h.audit.length);
     expect(plain.audit.filter((e) => "bot" in e)).toEqual([]);
+  });
+});
+
+// #199: a routine (or a handoff) reads a page on the bot's own site and saves what it found. Alone, the reader's reply
+// no longer ends the turn before a note: the next steps may only save notes, which keep the page's taint and are marked
+// as read from the web; anything else ends the turn on the same reply, and nothing more runs. In a chat, the reply still
+// ends the turn.
+describe("alone, a read's reply can be followed by a note (#199)", () => {
+  const PAGE = "https://a.example/hoy";
+  const page = { get: async (url: string): Promise<WebHop> => ({ kind: "page", url, status: 200, contentType: "text/html", body: "<html><title>Hoy</title><body>Feria del maíz el sábado.</body></html>", truncated: false }) };
+  const words = { read: async () => ({ answer: "Feria del maíz el sábado.", quotes: [] }), language: () => "es-419" as const, t: (_lang: string, key: string, vars?: Record<string, string>) => `${key} ${vars?.answer ?? ""}`.trim() };
+  const REPLY = "HM-WEB-01.answer Feria del maíz el sábado.";
+
+  function alone(steps: Step[], bot: BotCage, unattended = true, fetch: { get: (url: string) => Promise<WebHop> } = page) {
+    const saved: Array<{ fact: string; tainted: boolean; kinds: readonly string[] }> = [];
+    const memory = {
+      remember: async (fact: string, o: { tainted: boolean; kinds: readonly string[] }) => void saved.push({ fact, ...o }),
+      recall: async () => [], recent: async () => [], forget: async () => 0,
+    } as unknown as Parameters<typeof memorySkills>[0];
+    const { h } = withBot(steps, bot);
+    h.deps.skills = [...h.deps.skills.filter((s) => !["remember", "recall", "forget", "read_web"].includes(s.def.id)), ...readWebSkills({ fetch, ...words }), ...memorySkills(memory)];
+    h.state.session.unattended = unattended;
+    return { h, saved };
+  }
+
+  test("in every mode, a page on the bot's site is read and a note about it is saved, tainted and marked as read from the web", async () => {
+    for (const mode of ["ask", "auto", "dont_ask"] as const) {
+      const { h, saved } = alone([{ pick: "read_web", args: { url: PAGE } }, { pick: "remember", args: { fact: "Feria del maíz el sábado" } }, { pick: "respond", text: "Guardé la nota." }], onSite(mode));
+      const r = await turn(h, "revisa https://a.example/hoy y guarda lo nuevo");
+      expect(h.approvals.requests, mode).toEqual([]);
+      expect(saved, mode).toEqual([{ fact: "Feria del maíz el sábado", tainted: true, kinds: ["web"] }]);
+      // The turn still ends on code's reply, kept marked untrusted; the model's own words after it are dropped.
+      expect(r, mode).toMatchObject({ kind: "final", text: REPLY });
+      expect(h.state.messages.at(-1), mode).toEqual({ role: "assistant", content: REPLY, untrusted: true });
+    }
+  });
+
+  test("after the reply, any step but a note runs nothing and the turn ends on the reply", async () => {
+    for (const next of [
+      { pick: "reply_message", args: { conversationId: "c1", text: "Feria el sábado" } },
+      { pick: "read_messages", args: {} },
+      { pick: "read_web", args: { url: "https://a.example/otra" } },
+    ] as Step[]) {
+      const { h, saved } = alone([{ pick: "read_web", args: { url: PAGE } }, next, { pick: "respond", text: "x" }], onSite("dont_ask"));
+      const r = await turn(h, "hola");
+      expect(h.model.calls.filter((c) => c.method === "fill").length, next.pick).toBe(1);
+      expect(saved).toEqual([]);
+      expect(r).toMatchObject({ kind: "final", text: REPLY });
+    }
+  });
+
+  test("a read that failed still ends the turn on its reply", async () => {
+    const offline = { get: async (): Promise<WebHop> => ({ kind: "error", reason: "offline" }) };
+    const { h, saved } = alone([{ pick: "read_web", args: { url: PAGE } }, { pick: "remember", args: { fact: "x" } }], onSite("dont_ask"), true, offline);
+    const r = await turn(h, "hola");
+    expect(h.executed).toEqual([]);
+    expect(saved).toEqual([]);
+    expect(r.kind).toBe("final");
+  });
+
+  test("in a chat, the reply still ends the turn", async () => {
+    const { h, saved } = alone([{ pick: "read_web", args: { url: PAGE } }, { pick: "remember", args: { fact: "x" } }], onSite("dont_ask"), false);
+    const r = await turn(h, `lee ${PAGE} y guarda lo nuevo`);
+    expect(saved).toEqual([]);
+    expect(r).toMatchObject({ kind: "final", text: REPLY });
   });
 });

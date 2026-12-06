@@ -16,7 +16,7 @@ import { modeName, Refusal } from "../components/BotFormParts";
 import { ChoiceList } from "../components/ChoiceList";
 import type { IconName } from "../components/Icon";
 import { ModeSheet } from "../components/ModeSheet";
-import { Btn, Group, Label, Note, Page, Row, T, Toggle } from "../components/kit";
+import { Btn, Group, Label, Note, Page, Row, T, TitleLine, Toggle } from "../components/kit";
 import { setLanguage, useDisplay } from "../display-settings";
 import { useHermit } from "../hermit-context";
 import { deviceLocale, t, tCount } from "../i18n";
@@ -32,9 +32,22 @@ export default function Settings() {
   useFocusEffect(useCallback(() => {
     void mailService()?.view().then((v) => setMailCount(v.rows.length), () => setMailCount(undefined));
   }, []));
-  const link = (icon: IconName, titleKey: string, href: Href, sub?: string) => (
-    <Row icon={icon} title={t(titleKey)} {...(sub ? { sub } : {})} chevron role="link" onPress={() => router.push(href)} />
-  );
+  // #27: a bench screen's row also says it is experimental, next to its title and in its accessibility label.
+  const link = (icon: IconName, titleKey: string, href: Href, sub?: string, experimental = false) => {
+    const title = t(titleKey);
+    const tag = experimental ? t("common.experimental") : undefined;
+    return (
+      <Row
+        icon={icon}
+        title={tag ? <TitleLine title={title} aside={tag} /> : title}
+        {...(sub ? { sub } : {})}
+        {...(tag ? { a11y: `${title}: ${tag}` } : {})}
+        chevron
+        role="link"
+        onPress={() => router.push(href)}
+      />
+    );
+  };
   return (
     <Page title={t("HM-SET-01.title")}>
       <Label style={{ marginTop: 0 }}>{t("HM-SET-01.group.hermit")}</Label>
@@ -54,13 +67,13 @@ export default function Settings() {
         {/* SL-48: HM-MAIL-01, the email accounts, with how many are connected. */}
         {link("mail", "HM-MAIL-01.title", "/mail", mailCount === undefined ? undefined : mailCount ? tCount("HM-SET-01.mailCount", mailCount) : t("HM-SET-01.mailNone"))}
         {/* SL-53: HM-WEB-02, the saved web tasks, recording a new one and the sites kept signed in. */}
-        {link("globe", "HM-SET-01.webTasks", "/browser")}
+        {link("globe", "HM-SET-01.webTasks", "/browser", undefined, true)}
         {link("key-round", "HM-VAULT-01.title", "/vault")}
         {/* SL-55: HM-CONN-04, connect a service by name, docs link or pasted docs. */}
-        {link("link", "HM-CONN-04.title", "/connect")}
-        {link("server", "HM-CONN-03.title", "/mcp")}
+        {link("link", "HM-CONN-04.title", "/connect", undefined, true)}
+        {link("server", "HM-CONN-03.title", "/mcp", undefined, true)}
         {/* SL-57: HM-CONN-05, the user's own relay and Dojo's opt-in relay for services that need a client secret. */}
-        {link("log-in", "HM-CONN-05.title", "/sign-in-options")}
+        {link("log-in", "HM-CONN-05.title", "/sign-in-options", undefined, true)}
       </Group>
 
       <Label>{t("HM-SET-01.group.money")}</Label>

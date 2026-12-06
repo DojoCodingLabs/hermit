@@ -8,6 +8,7 @@
   "common.understood": "Got it",
   "common.moreInfo": "More information",
   "common.copied": "Copied",
+  "common.experimental": "Experimental",
   "common.loading": "Loading…",
   "common.when.now": "Just now",
   "common.when.minutes": "{n} min ago",

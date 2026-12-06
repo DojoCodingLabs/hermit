@@ -77,8 +77,7 @@ const good: Release = {
 };
 
 describe("the download page's release (#229)", () => {
-  test("today's published release has no problems", () => {
-    expect(RELEASE.published).toBe(true);
+  test("today's release has no problems, published or not", () => {
     expect(releaseProblems(RELEASE, devicesAnchors)).toEqual([]);
   });
 

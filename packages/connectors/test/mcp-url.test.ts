@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { getChecked, parseHttpsUrl, parseJsonObject, postChecked, resolveRedirect } from "../src/index.ts";
+import { bool, str, strArr } from "../src/mcp/json.ts";
+import { withoutTrailingSlash } from "../src/mcp/url.ts";
 import { fakeNet, json } from "./mcp-fixtures.ts";
 
 describe("parseHttpsUrl: every URL the MCP client touches (FR-CONN-02)", () => {
@@ -131,5 +133,50 @@ describe("getChecked and postChecked: the URL check runs before every hop", () =
     const r = await getChecked(net, "https://a.example.com/x", { maxBytes: 10 });
     expect(r.ok && r.res.body.length).toBe(10);
     expect(net.sent[0]!.maxResponseBytes).toBe(10);
+  });
+});
+
+describe("MCP JSON field readers (str, strArr, bool)", () => {
+  it("str returns non-empty own string fields and undefined otherwise", () => {
+    expect(str({ name: "hermit" }, "name")).toBe("hermit");
+    expect(str({ name: "" }, "name")).toBeUndefined();
+    expect(str({ name: 123 }, "name")).toBeUndefined();
+    expect(str({ name: null }, "name")).toBeUndefined();
+    expect(str({ name: ["hermit"] }, "name")).toBeUndefined();
+    expect(str({}, "name")).toBeUndefined();
+    expect(str(Object.create({ name: "x" }) as Record<string, unknown>, "name")).toBeUndefined();
+  });
+
+  it("strArr keeps only string items from own array fields and returns undefined otherwise", () => {
+    expect(strArr({ items: ["a", 1, null, "b"] }, "items")).toEqual(["a", "b"]);
+    expect(strArr({ items: [] }, "items")).toEqual([]);
+    expect(strArr({ items: "abc" }, "items")).toBeUndefined();
+    expect(strArr({ items: { a: "1" } }, "items")).toBeUndefined();
+    expect(strArr({}, "items")).toBeUndefined();
+    expect(strArr(Object.create({ items: ["x"] }) as Record<string, unknown>, "items")).toBeUndefined();
+  });
+
+  it("bool returns own boolean fields and undefined otherwise", () => {
+    expect(bool({ enabled: true }, "enabled")).toBe(true);
+    expect(bool({ enabled: false }, "enabled")).toBe(false);
+    expect(bool({ enabled: "true" }, "enabled")).toBeUndefined();
+    expect(bool({ enabled: 1 }, "enabled")).toBeUndefined();
+    expect(bool({}, "enabled")).toBeUndefined();
+    expect(bool(Object.create({ enabled: true }) as Record<string, unknown>, "enabled")).toBeUndefined();
+  });
+});
+
+describe("withoutTrailingSlash", () => {
+  it("strips at most one trailing path slash while preserving query strings", () => {
+    expect(withoutTrailingSlash(parseHttpsUrl("https://mcp.example.com/")!)).toBe("https://mcp.example.com");
+    expect(withoutTrailingSlash(parseHttpsUrl("https://mcp.example.com/mcp/")!)).toBe("https://mcp.example.com/mcp");
+    expect(withoutTrailingSlash(parseHttpsUrl("https://mcp.example.com/mcp")!)).toBe("https://mcp.example.com/mcp");
+    expect(withoutTrailingSlash(parseHttpsUrl("https://mcp.example.com/mcp/?a=1")!)).toBe(
+      "https://mcp.example.com/mcp?a=1",
+    );
+    expect(withoutTrailingSlash(parseHttpsUrl("https://mcp.example.com/?a=1")!)).toBe(
+      "https://mcp.example.com?a=1",
+    );
+    expect(withoutTrailingSlash(parseHttpsUrl("https://mcp.example.com/mcp//")!)).toBe("https://mcp.example.com/mcp/");
   });
 });

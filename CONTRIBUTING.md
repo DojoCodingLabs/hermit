@@ -10,7 +10,8 @@ The rules live in [AGENTS.md](AGENTS.md). Read its non-negotiables before your f
 - Report a bug, with steps to reproduce and no personal data.
 - Propose a feature. Read [VISION.md](VISION.md) first.
 - Run Hermit on your phone and send device data: [docs/devices.md](docs/devices.md) explains how.
-- Improve the docs, or the Spanish and English copy.
+- Improve the docs, or the Spanish and English copy. [How copy works](packages/copy/README.md) explains how to add a
+  string.
 - Review open pull requests. Reading and running someone's change helps too.
 
 ## Set up

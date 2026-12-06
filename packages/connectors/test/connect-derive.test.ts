@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { deriveSafety, docPaths, docTokens, docUrls, excerptProblem, guardSideEffects, MAX_EXCERPT_CHARS, signInToAuth } from "../src/index.ts";
+import { docSection, methodLines, snakeId } from "../src/connect/derive.ts";
 import { BASIC_DOC, COBROS_DOC, TASKS_DOC } from "./connect-fixtures.ts";
 
 describe("the keyword guard (EN and ES)", () => {
@@ -75,5 +76,78 @@ describe("the sign-in is a fixed choice; a name or prefix only from the doc's wo
 
   it("never lets a key go in a header the runtime keeps for itself", () => {
     expect(signInToAuth({ kind: "header_key", name: "Cookie" }, ["Cookie"])).toBeUndefined();
+  });
+});
+
+describe("methodLines", () => {
+  const DOC = "# Items\n## List\nGET /v1/items.\nReturns items.\n## Create\nPOST /v1/items\nMakes one.";
+
+  it("finds every METHOD /path line, with the trailing punctuation dropped from the path", () => {
+    expect(methodLines(DOC)).toEqual([
+      { method: "GET", path: "/v1/items" },
+      { method: "POST", path: "/v1/items" },
+    ]);
+  });
+
+  it("skips a lower case method, a method in the middle of a sentence and a method it doesn't know", () => {
+    expect(methodLines("get /v1/x")).toEqual([]);
+    expect(methodLines("We GET /v1/x")).toEqual([]);
+    expect(methodLines("HEAD /v1/x")).toEqual([]);
+  });
+
+  it("accepts spaces before the method", () => {
+    expect(methodLines("   GET /v1/x")).toEqual([{ method: "GET", path: "/v1/x" }]);
+  });
+});
+
+describe("docSection", () => {
+  const DOC = "# Items\n## List\nGET /v1/items.\nReturns items.\n## Create\nPOST /v1/items\nMakes one.";
+
+  it("gives the heading line before the method, the method line and what follows, and stops before the next endpoint", () => {
+    expect(docSection(DOC, "GET", ["/v1/items"])).toBe("## List\nGET /v1/items.\nReturns items.");
+  });
+
+  it("the last endpoint's section runs to the end of the doc", () => {
+    expect(docSection(DOC, "POST", ["/v1/items"])).toBe("## Create\nPOST /v1/items\nMakes one.");
+  });
+
+  it("a method or a path that isn't there gives an empty string", () => {
+    expect(docSection(DOC, "PUT", ["/v1/items"])).toBe("");
+    expect(docSection(DOC, "GET", ["/v1/nope"])).toBe("");
+  });
+
+  it("a method line on the first line of the doc has no heading line before it", () => {
+    expect(docSection("GET /a\nx\nPOST /b", "GET", ["/a"])).toBe("GET /a");
+  });
+
+  it("the line just before the next method line is always treated as that endpoint's heading, so it stays out of this section", () => {
+    // Pin of today's behaviour: the "x" line is read as the heading of "POST /b", not as part of "GET /a".
+    expect(docSection("GET /a\nx\nPOST /b", "GET", ["/a"])).toBe("GET /a");
+  });
+});
+
+describe("snakeId", () => {
+  it("turns names into snake case, with accents dropped", () => {
+    expect(snakeId("listItems", "made_up")).toBe("list_items");
+    expect(snakeId("Crear Pedido", "made_up")).toBe("crear_pedido");
+    expect(snakeId("Café Ñandú", "made_up")).toBe("cafe_nandu");
+  });
+
+  it("a name that starts with something else than a letter gets a c_ prefix", () => {
+    expect(snakeId("123abc", "made_up")).toBe("c_123abc");
+  });
+
+  it("a name with no letters at all gives the fallback", () => {
+    expect(snakeId("!!!", "made_up")).toBe("made_up");
+  });
+
+  it("a one letter id is padded to two", () => {
+    expect(snakeId("a", "made_up")).toBe("a_x");
+  });
+
+  it("a long name is cut to 40 characters, with no underscore at the end", () => {
+    expect(snakeId("a".repeat(50), "made_up")).toBe("a".repeat(40));
+    // The cut lands on the underscore after 39 letters, and the underscore is dropped.
+    expect(snakeId(`${"a".repeat(39)} b c`, "made_up")).toBe("a".repeat(39));
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Secret } from "@hermit/connectors";
-import { createImapPort, IMAP_MESSAGE_BYTES, searchParts, tokenize } from "../src/imap-client.ts";
+import { createImapPort, fetchedFrom, IMAP_MESSAGE_BYTES, searchParts, tokenize } from "../src/imap-client.ts";
 import { binaryString, type MailSocket, type MailSocketPort } from "../src/mail-socket.ts";
 import { utf8Encode } from "../src/mime.ts";
 
@@ -219,5 +219,107 @@ describe("what the server sends is read with caps (adversarial)", () => {
         : undefined,
     );
     expect(await search(s)).toEqual([]);
+  });
+});
+
+describe("fetchedFrom", () => {
+  const sampleMessage = [
+    "From: Ana <ana@example.com>",
+    "To: Bob <bob@example.com>",
+    "Subject: Hello Hermit",
+    "Date: Sat, 14 Nov 2026 12:00:00 +0000",
+    "",
+    "Body text.",
+  ].join("\r\n");
+
+  const sampleWithoutDate = [
+    "From: Ana <ana@example.com>",
+    "To: Bob <bob@example.com>",
+    "Subject: No Date Header",
+    "",
+    "Body text.",
+  ].join("\r\n");
+
+  it("reads UID, seen flag, headers, and Date from a valid FETCH response", () => {
+    const out = fetchedFrom([
+      "12",
+      "FETCH",
+      ["UID", "345", "FLAGS", ["\\Seen"], "INTERNALDATE", "14-Nov-2026 10:00:00 -0300", "BODY[]", enc(sampleMessage)],
+    ]);
+    expect(out).toMatchObject({
+      uid: "345",
+      from: "Ana <ana@example.com>",
+      to: ["Bob <bob@example.com>"],
+      subject: "Hello Hermit",
+      at: Date.UTC(2026, 10, 14, 12, 0, 0),
+      seen: true,
+    });
+  });
+
+  it("matches \\Seen case-insensitively and sets seen to false when absent", () => {
+    const lower = fetchedFrom(["1", "FETCH", ["UID", "10", "FLAGS", ["\\seen"], "BODY[]", enc(sampleMessage)]]);
+    expect(lower?.seen).toBe(true);
+
+    const upper = fetchedFrom(["1", "FETCH", ["UID", "11", "FLAGS", ["\\SEEN"], "BODY[]", enc(sampleMessage)]]);
+    expect(upper?.seen).toBe(true);
+
+    const unseen = fetchedFrom(["1", "FETCH", ["UID", "12", "FLAGS", ["\\Recent"], "BODY[]", enc(sampleMessage)]]);
+    expect(unseen?.seen).toBe(false);
+
+    const noFlags = fetchedFrom(["1", "FETCH", ["UID", "13", "BODY[]", enc(sampleMessage)]]);
+    expect(noFlags?.seen).toBe(false);
+  });
+
+  it("prefers Date header, falls back to INTERNALDATE, and defaults at to 0", () => {
+    const fromHeader = fetchedFrom([
+      "1",
+      "FETCH",
+      ["UID", "20", "INTERNALDATE", "10-Nov-2026 08:00:00 +0000", "BODY[]", enc(sampleMessage)],
+    ]);
+    expect(fromHeader?.at).toBe(Date.UTC(2026, 10, 14, 12, 0, 0));
+
+    const fromInternal = fetchedFrom([
+      "1",
+      "FETCH",
+      ["UID", "21", "INTERNALDATE", "14-Nov-2026 10:00:00 -0300", "BODY[]", enc(sampleWithoutDate)],
+    ]);
+    expect(fromInternal?.at).toBe(Date.UTC(2026, 10, 14, 13, 0, 0));
+
+    const noDate = fetchedFrom(["1", "FETCH", ["UID", "22", "BODY[]", enc(sampleWithoutDate)]]);
+    expect(noDate?.at).toBe(0);
+  });
+
+  it("accepts string or byte bodies and BODY[]<0> item names", () => {
+    const asString = fetchedFrom(["1", "FETCH", ["UID", "30", "BODY[]", sampleMessage]]);
+    expect(asString?.uid).toBe("30");
+    expect(asString?.subject).toBe("Hello Hermit");
+
+    const partialName = fetchedFrom(["1", "FETCH", ["UID", "31", "BODY[]<0>", enc(sampleMessage)]]);
+    expect(partialName?.uid).toBe("31");
+    expect(partialName?.subject).toBe("Hello Hermit");
+  });
+
+  it("accepts items in any order and ignores a trailing key without a value", () => {
+    const out = fetchedFrom([
+      "7",
+      "fetch",
+      ["BODY[]", enc(sampleMessage), "FLAGS", ["\\Seen"], "UID", "40", "TRAILING_KEY"],
+    ]);
+    expect(out?.uid).toBe("40");
+    expect(out?.seen).toBe(true);
+    expect(out?.subject).toBe("Hello Hermit");
+  });
+
+  it("returns undefined for invalid UID, missing body, or malformed FETCH structure", () => {
+    const validBody = enc(sampleMessage);
+    expect(fetchedFrom(["1", "FETCH", ["FLAGS", ["\\Seen"], "BODY[]", validBody]])).toBeUndefined();
+    expect(fetchedFrom(["1", "FETCH", ["UID", "0", "BODY[]", validBody]])).toBeUndefined();
+    expect(fetchedFrom(["1", "FETCH", ["UID", "12345678901", "BODY[]", validBody]])).toBeUndefined();
+    expect(fetchedFrom(["1", "FETCH", ["UID", "abc", "BODY[]", validBody]])).toBeUndefined();
+    expect(fetchedFrom(["1", "FETCH", ["UID", "50", "FLAGS", ["\\Seen"]]])).toBeUndefined();
+    expect(fetchedFrom(["1", "FETCH"])).toBeUndefined();
+    expect(fetchedFrom(["1", "FETCH", ["UID", "50", "BODY[]", validBody], "extra"])).toBeUndefined();
+    expect(fetchedFrom(["1", "EXISTS", ["UID", "50", "BODY[]", validBody]])).toBeUndefined();
+    expect(fetchedFrom(["abc", "FETCH", ["UID", "50", "BODY[]", validBody]])).toBeUndefined();
   });
 });

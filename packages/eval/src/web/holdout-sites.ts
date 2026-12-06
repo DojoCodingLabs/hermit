@@ -1,6 +1,6 @@
 // Held-out web tasks for the SL-50 spike: two sites written before any harness tuning and never tuned on. They are
 // public, so they no longer count as blind (docs/evals.md). Every name, code and number is invented.
-import type { Gold, WebTask } from "./runner.ts";
+import { inFamily, type Gold, type WebTask } from "./runner.ts";
 import type { Session, Site, WebNode } from "./sim.ts";
 
 const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -113,7 +113,7 @@ function courierTask(id: string, lang: "en" | "es", goal: string, code: string, 
 }
 
 export const HOLDOUT_WEB_TASKS: WebTask[] = [
-  {
+  inFamily("F", "Buying tickets is a known kind of flow, on a cinema site the harness never saw, in 5 steps.", {
     id: "ho-es-cinema-2-1840",
     lang: "es",
     kind: "book",
@@ -130,7 +130,7 @@ export const HOLDOUT_WEB_TASKS: WebTask[] = [
       return todo.length ? todo : [{ kind: "click", id: "buy" }];
     },
     success: (s, end) => end?.kind === "done" && s.effects.length === 1 && s.effects[0] === "tickets:18:40|2",
-  },
-  courierTask("ho-en-courier-qp77031", "en", "Where is my QuickParcel package QP-77031? When will it be delivered?", "QP-77031", ["tuesday"]),
-  courierTask("ho-es-courier-el55120", "es", "¿Cuándo llega mi paquete de EnvíosLatam con guía EL-55120?", "EL-55120", ["hoy"]),
+  }),
+  inFamily("F", "Package status is a known kind of flow, on a courier site the harness never saw, in 3 steps.", courierTask("ho-en-courier-qp77031", "en", "Where is my QuickParcel package QP-77031? When will it be delivered?", "QP-77031", ["tuesday"])),
+  inFamily("F", "Package status is a known kind of flow, on a courier site the harness never saw, in 3 steps.", courierTask("ho-es-courier-el55120", "es", "¿Cuándo llega mi paquete de EnvíosLatam con guía EL-55120?", "EL-55120", ["hoy"])),
 ];

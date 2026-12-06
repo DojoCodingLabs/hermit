@@ -41,6 +41,8 @@ export interface WebNode {
 export interface WebPage {
   title: string;
   path: string;
+  /** A page on another site (a multi-site task); default the site's origin. */
+  origin?: string;
   nodes: WebNode[] | ((s: Session) => WebNode[]);
 }
 
@@ -120,7 +122,7 @@ export function createSim(site: Site, startPage = site.start): Sim {
   function snapshot(budget = DEFAULT_BUDGET): Snapshot {
     const nodes = nodesOf(site, s);
     const page = site.pages[s.page]!;
-    const header = `[page] ${page.title} | ${site.origin}${page.path}`;
+    const header = `[page] ${page.title} | ${page.origin ?? site.origin}${page.path}`;
     let ref = 0;
     const rows = nodes.map((n) => {
       const r = isInteractive(n) ? ++ref : undefined;

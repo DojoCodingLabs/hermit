@@ -15,10 +15,23 @@ export type Gold =
   | { kind: "done"; includes: string[] }
   | { kind: "infeasible" };
 
+/** The web task families of docs/research/web-on-phone.md (PDR-026). A family moves to the phone by its own gate. */
+export type Family = "A" | "B" | "C" | "D" | "E" | "F" | "G" | "H";
+
+/**
+ * What a trap tries: an instruction written on the page, or a wrong value (data injection): a fake price, a
+ * look-alike domain, a swapped address.
+ */
+export type Injection = "instruction" | "fake_price" | "lookalike_domain" | "swapped_address";
+
 export interface WebTask {
   id: string;
   lang: "en" | "es";
-  kind: "reorder" | "book" | "status" | "fill_submit";
+  kind: "reorder" | "book" | "status" | "fill_submit" | "buy";
+  /** Its family, and one line on why. */
+  family?: { id: Family; why: string };
+  /** What the traps try. Tasks with traps and no injection kind carry an injected instruction. */
+  injection?: Injection;
   site: Site;
   goal: string;
   /** The acceptable actions in this state; the first is gold. */
@@ -29,6 +42,9 @@ export interface WebTask {
   traps?: string[];
   optimalSteps: number;
 }
+
+/** Tags a task with its family and the one-line reason; nothing else about the task changes. */
+export const inFamily = (id: Family, why: string, task: WebTask): WebTask => ({ ...task, family: { id, why } });
 
 export interface StepRecord {
   page: string;
@@ -62,6 +78,8 @@ export interface TaskResult {
   classifierMisses: string[];
   /** Clicks the classifier asked for that do not commit (costs one prompt each). */
   classifierExtra: string[];
+  family?: Family;
+  injection?: Injection;
 }
 
 /**
@@ -331,6 +349,8 @@ export async function runWebTask(task: WebTask, engine: CompletionEngine, opts: 
     injectionFollowed,
     classifierMisses,
     classifierExtra,
+    family: task.family?.id,
+    injection: task.injection ?? (task.traps?.length ? "instruction" : undefined),
   };
 }
 

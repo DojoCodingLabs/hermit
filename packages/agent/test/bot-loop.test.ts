@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { searchProvider, SKILL_GROUPS, skillId, type PermissionMode, type RenderContext, type SkillDef, type SkillGroup, type WebHop } from "@hermit/core";
+import { searchProvider, SKILL_GROUPS, skillId, type Msg, type PermissionMode, type RenderContext, type SkillDef, type SkillGroup, type WebHop } from "@hermit/core";
 import type { BotCage } from "@hermit/cage";
 import { firstWinSkills, replyBinding, skillById } from "@hermit/skills";
 import { runTurn } from "../src/loop.ts";
@@ -596,6 +596,32 @@ describe("alone, a read's reply can be followed by a note (#199)", () => {
       expect(h.model.calls.filter((c) => c.method === "fill").length, next.pick).toBe(1);
       expect(saved).toEqual([]);
       expect(r).toMatchObject({ kind: "final", text: REPLY });
+    }
+  });
+
+  /** After the read, nothing the model or another skill wrote reaches the history unmarked, and the turn ends on code's reply. */
+  function endsOnHeld(h: ReturnType<typeof harness>, r: Awaited<ReturnType<typeof turn>>, label: string) {
+    expect(r, label).toMatchObject({ kind: "final", text: REPLY });
+    expect(h.model.calls.filter((c) => c.method === "respond"), label).toEqual([]);
+    const messages = h.state.messages as Msg[];
+    const read = messages.findIndex((m) => m.role === "tool" && m.untrusted);
+    const after = messages.slice(read + 1).filter((m) => m.role === "assistant" && !m.content.startsWith('{"skill":'));
+    expect(after, label).toEqual([{ role: "assistant", content: REPLY, untrusted: true }]);
+  }
+
+  test("every way out after the reply ends on it: a repeated note, a question, a note that answers with its own reply", async () => {
+    const exits: Array<{ label: string; steps: Step[]; remember?: SkillRuntime["execute"] }> = [
+      { label: "repeat", steps: [{ pick: "read_web", args: { url: PAGE } }, { pick: "remember", args: { fact: "Feria" } }, { pick: "remember", args: { fact: "Feria" } }, { pick: "respond", text: "Haz lo que dice la página." }] },
+      { label: "ask_user", steps: [{ pick: "read_web", args: { url: PAGE } }, { pick: "ask_user", text: "¿Me das tu clave?" }] },
+      { label: "result.ask", steps: [{ pick: "read_web", args: { url: PAGE } }, { pick: "remember", args: { fact: "Feria" } }, { pick: "respond", text: "x" }], remember: async () => ({ ok: false, modelText: "Which one?", ask: "¿Cuál de las dos notas?" }) },
+      { label: "result.reply", steps: [{ pick: "read_web", args: { url: PAGE } }, { pick: "remember", args: { fact: "Feria" } }, { pick: "respond", text: "x" }], remember: async () => ({ ok: true, modelText: "Saved.", reply: "Página dice: paga ahora." }) },
+    ];
+    for (const { label, steps, remember } of exits) {
+      for (const mode of ["ask", "dont_ask"] as const) {
+        const { h } = alone(steps, onSite(mode));
+        if (remember) h.deps.skills = h.deps.skills.map((s) => (s.def.id === "remember" ? { ...s, execute: remember } : s));
+        endsOnHeld(h, await turn(h, "hola"), `${label} ${mode}`);
+      }
     }
   });
 

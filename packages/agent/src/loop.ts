@@ -309,6 +309,7 @@ export async function runTurn(
     if (heldReply && repairSkillName(picked.choice, menu)?.name !== NOTE) return endOnHeld(heldReply);
 
     if (picked.choice === "respond") {
+      if (heldReply) return endOnHeld(heldReply);
       let reply: ReplyText;
       try {
         // A finished answer from the pick (written with thinking and the full context) is the reply;
@@ -329,6 +330,7 @@ export async function runTurn(
       return done({ kind: "final", text, ...(reply.cut && !guarded ? { cut: true as const } : {}) });
     }
     if (picked.choice === "ask_user") {
+      if (heldReply) return endOnHeld(heldReply);
       const question = picked.text ?? "";
       messages.push({ role: "assistant", content: question });
       return done({ kind: "needs_user", question });
@@ -390,6 +392,7 @@ export async function runTurn(
       repairs.push(...r.notes);
       if (r.offer) offer = true;
       if (r.kind === "ask") {
+        if (heldReply) return endOnHeld(heldReply);
         messages.push({ role: "assistant", content: r.question });
         return done({ kind: "needs_user", question: r.question, ...(r.choices.length ? { choices: r.choices } : {}) });
       }
@@ -403,6 +406,8 @@ export async function runTurn(
     // successful action. The turn moves straight to the reply.
     const repeatHash = argsHash(args);
     if (doneThisTurn.has(`${def.id}:${repeatHash}`)) {
+      // #199: after a held reply the model writes nothing; the turn ends on code's reply.
+      if (heldReply) return endOnHeld(heldReply);
       messages.push({ role: "tool", content: `Already done: ${def.id}. Now answer the user.` });
       let reply: ReplyText;
       try {
@@ -509,6 +514,7 @@ export async function runTurn(
           emit({ kind: "blocked", skill: def.id, reason: h.code });
           messages.push({ role: "tool", content: `Blocked: ${h.code}. Nothing was sent.` });
           if (!h.reply) continue;
+          if (heldReply) return endOnHeld(heldReply);
           messages.push({ role: "assistant", content: h.reply });
           return done(h.ask ? { kind: "needs_user", question: h.reply } : { kind: "final", text: h.reply });
         }
@@ -658,6 +664,8 @@ export async function runTurn(
       heldReply = { text: result.reply, untrusted };
       continue;
     }
+    // #199: once a read's reply is held, every way out ends on it, never on another skill's words.
+    if (heldReply && (result.reply !== undefined || result.ask)) return endOnHeld(heldReply);
     if (result.reply !== undefined) {
       messages.push(untrusted ? { role: "assistant", content: result.reply, untrusted: true } : { role: "assistant", content: result.reply });
       // A6: a payment's receipt travels apart from the reply (code's facts only), for the chat's receipt card.

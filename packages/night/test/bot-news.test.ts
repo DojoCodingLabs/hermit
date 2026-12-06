@@ -55,7 +55,7 @@ describe("the bots' news lines (#218)", () => {
 
   test("the bot's own words are never a line, only its latest result is a quote", () => {
     const lines = botNewsLines(news({ results: 1, quote: "Bajó el vuelo." }));
-    expect(JSON.stringify(lines)).not.toContain("quote");
+    expect(JSON.stringify(lines)).not.toContain("Bajó el vuelo.");
   });
 
   test("every key the lines can return exists in both locales and its placeholders match the values given", () => {

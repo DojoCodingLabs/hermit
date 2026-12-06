@@ -1,0 +1,34 @@
+name: Reproducible APK check
+
+# #26: two container builds of the preview APK from clean copies, at the same absolute
+# path, compared apart from META-INF/ (scripts/repro/check.sh). Runs when the check itself
+# or the lockfile changes, on demand, and weekly, so a change that breaks reproducibility
+# is caught here rather than by someone rebuilding by hand.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * 1"
+  pull_request:
+    paths:
+      - "scripts/repro/**"
+      - ".github/workflows/repro.yml"
+      - "pnpm-lock.yaml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: repro-apk
+  cancel-in-progress: false
+
+jobs:
+  repro:
+    name: Build twice and compare
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Two container builds, compared
+        run: bash scripts/repro/check.sh

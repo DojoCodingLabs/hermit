@@ -1,0 +1,10 @@
+# Keep shell scripts, Dockerfile, and other files consumed inside Linux containers
+# (and by CI on Linux) with LF line endings, even on Windows checkouts. This matters
+# for the reproducible-APK check (scripts/repro/, #26): a CRLF shell script would
+# fail to run or produce different build inputs.
+*.sh text eol=lf
+*.bash text eol=lf
+Dockerfile text eol=lf
+*.py text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf

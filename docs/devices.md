@@ -56,7 +56,17 @@ VERSION=0.1.0-preview.1 CODE=412 node -e '
   app.expo.android.versionCode = Number(process.env.CODE);
   fs.writeFileSync(path, JSON.stringify(app, null, 2) + "\n");
 '
-``` It signs with the key you name when Gradle runs, in the environment or as Gradle
+```
+
+Two builds only match apart from the signature when they happen at the same absolute path: absolute paths end up
+in the JS bundle (the QVAC worker's `file://` imports) and in native build-ids. `scripts/repro/check.sh` builds
+the APK twice from clean copies in a pinned container at `/build/hermit` (the same Node, JDK, Android SDK pieces
+and Gradle as the release workflow) and compares the two files apart from `META-INF/`; it needs Docker and
+Python 3, and CI runs the same check (`.github/workflows/repro.yml`). That proves the build is deterministic once
+the path and toolchain are fixed. Making the published APK itself come from that container, so a rebuild matches
+it, is the remaining step in #26.
+
+It signs with the key you name when Gradle runs, in the environment or as Gradle
 properties (for example in `~/.gradle/gradle.properties`), never in a file in the repository:
 
 | Environment | Gradle property |

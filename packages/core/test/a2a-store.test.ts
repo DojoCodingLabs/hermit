@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import { nodeSql } from "@hermit/sql-node";
-import { createA2aStore, TASK_STATES, type A2aStore, type TaskState } from "../src/a2a-store.ts";
+import { canTransition, createA2aStore, OPEN_TASK_STATES, TASK_STATES, TERMINAL_TASK_STATES, type A2aStore, type TaskState } from "../src/a2a-store.ts";
 import { migrate } from "../src/schema.ts";
 import type { SqlPort } from "../src/ports.ts";
 
@@ -311,5 +311,66 @@ describe("a2a store (A2A 1.0, migration 18)", () => {
     expect((await bus.get("r1"))!.status.state).toBe("TASK_STATE_SUBMITTED");
     const rejected = await bus.setState("r1", "TASK_STATE_REJECTED", { reason: "hop_cap" });
     expect(rejected.status.reason).toBe("hop_cap");
+  });
+});
+
+describe("A2A task states", () => {
+  test("the open and terminal lists hold every state exactly once and share none", () => {
+    const all = [...OPEN_TASK_STATES, ...TERMINAL_TASK_STATES];
+    expect(new Set(all).size).toBe(all.length);
+    expect([...all].sort()).toEqual([...TASK_STATES].sort());
+    for (const state of OPEN_TASK_STATES) {
+      expect(TERMINAL_TASK_STATES).not.toContain(state);
+    }
+  });
+
+  test("a terminal state cannot move anywhere", () => {
+    for (const terminal of TERMINAL_TASK_STATES) {
+      for (const next of TASK_STATES) {
+        expect(canTransition(terminal, next), `${terminal} to ${next}`).toBe(false);
+      }
+    }
+  });
+
+  test("no state moves to itself", () => {
+    for (const state of TASK_STATES) {
+      expect(canTransition(state, state), state).toBe(false);
+    }
+  });
+
+  test("nothing moves back to submitted", () => {
+    for (const state of TASK_STATES) {
+      expect(canTransition(state, "TASK_STATE_SUBMITTED"), state).toBe(false);
+    }
+  });
+
+  test("every open state can reach a terminal state", () => {
+    const reachesTerminal = (start: TaskState): boolean => {
+      const seen = new Set<TaskState>([start]);
+      const queue: TaskState[] = [start];
+      while (queue.length > 0) {
+        const current = queue.shift()!;
+        if (TERMINAL_TASK_STATES.includes(current)) return true;
+        for (const next of TASK_STATES) {
+          if (canTransition(current, next) && !seen.has(next)) {
+            seen.add(next);
+            queue.push(next);
+          }
+        }
+      }
+      return false;
+    };
+    for (const state of OPEN_TASK_STATES) {
+      expect(reachesTerminal(state), state).toBe(true);
+    }
+  });
+
+  test("the A2A 1.0 spot checks hold", () => {
+    expect(canTransition("TASK_STATE_SUBMITTED", "TASK_STATE_WORKING")).toBe(true);
+    expect(canTransition("TASK_STATE_WORKING", "TASK_STATE_INPUT_REQUIRED")).toBe(true);
+    expect(canTransition("TASK_STATE_INPUT_REQUIRED", "TASK_STATE_WORKING")).toBe(true);
+    expect(canTransition("TASK_STATE_AUTH_REQUIRED", "TASK_STATE_CANCELED")).toBe(true);
+    expect(canTransition("TASK_STATE_SUBMITTED", "TASK_STATE_COMPLETED")).toBe(false);
+    expect(canTransition("TASK_STATE_INPUT_REQUIRED", "TASK_STATE_COMPLETED")).toBe(false);
   });
 });

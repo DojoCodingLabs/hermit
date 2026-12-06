@@ -54,15 +54,27 @@ describe("decodeEntities", () => {
 });
 
 describe("htmlToText", () => {
-  it("drops script, style, head and title with their contents", () => {
-    const html =
-      "<html><head><title>Asunto</title><style>p { color: red }</style></head>" +
-      "<body><script>alert('hola')</script><p>Hola Ana</p></body></html>";
-    expect(htmlToText(html)).toBe("Hola Ana");
+  it("drops a script in the body with its contents", () => {
+    expect(htmlToText('<p>Hola</p><script>alert("secreto")</script><p>Luis</p>')).toBe("Hola\nLuis");
+  });
+
+  it("drops a style in the body with its contents", () => {
+    expect(htmlToText("<p>Hola</p><style>p { color: red } secreto</style><p>Luis</p>")).toBe("Hola\nLuis");
+  });
+
+  it("drops a title with no head around it", () => {
+    expect(htmlToText("<title>Secreto</title><p>Hola</p>")).toBe("Hola");
+  });
+
+  it("drops a head holding other text", () => {
+    expect(htmlToText('<head><meta charset="utf-8">Secreto</head><p>Hola</p>')).toBe("Hola");
   });
 
   it("drops comments", () => {
     expect(htmlToText("<p>Hola<!-- nota interna --> Luis</p>")).toBe("Hola Luis");
+    // A comment with markup inside (Outlook's conditional comment): the general tag rule cannot remove this one,
+    // because the first > is inside it, before the --> that ends it.
+    expect(htmlToText("<p>Hola<!--[if mso]><b>solo Outlook</b><![endif]--> Luis</p>")).toBe("Hola Luis");
   });
 
   it("breaks lines at br, p, div, li and headings", () => {

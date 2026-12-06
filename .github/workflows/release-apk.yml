@@ -190,6 +190,7 @@ jobs:
           SHA256: ${{ steps.apk.outputs.sha256 }}
           CERT: ${{ steps.apk.outputs.cert }}
           BYTES: ${{ steps.apk.outputs.bytes }}
+          CODE: ${{ github.run_number }}
         run: |
           set -euo pipefail
           notes="$RUNNER_TEMP/notes.md"
@@ -197,7 +198,8 @@ jobs:
             printf 'Hermit %s: a preview build to try Hermit on your phone and run the Device lab.\n\n' "$VERSION"
             printf -- '- **hermit-%s.apk**, %s bytes\n' "$VERSION" "$BYTES"
             printf -- "- SHA-256: \`%s\`\n" "$SHA256"
-            printf -- "- Signing certificate SHA-256: \`%s\`\n\n" "$CERT"
+            printf -- "- Signing certificate SHA-256: \`%s\`\n" "$CERT"
+            printf -- "- versionCode: \`%s\`\n\n" "$CODE"
             printf 'How to install it, check it and run the Device lab: https://github.com/%s/blob/main/docs/devices.md\n\n' "$GITHUB_REPOSITORY"
             printf "The model isn't in the APK. On first run Hermit downloads it once (about 530 MB) and checks it against its pinned SHA-256.\n"
           } > "$notes"

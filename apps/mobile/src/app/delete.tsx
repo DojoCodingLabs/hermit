@@ -7,12 +7,13 @@
 import { reloadAppAsync } from "expo";
 import { Stack } from "expo-router";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import { BackHandler, View } from "react-native";
+import { BackHandler, Platform, View } from "react-native";
 import { eraseReducer, initialErase, confirmationMatches, type EraseScreen } from "@hermit/runtime";
 import { notificationAccessEnabled, openNotificationAccessSettings } from "../adapters";
 import { confirmErase, eraseEverything, phoneHasLock, walletBalance } from "../adapters/erase";
 import { Icon } from "../components/Icon";
 import { Btn, Card, Empty, Failed, Input, Note as NoteLine, Notice, Page, T } from "../components/kit";
+import { eraseLines } from "../delete-view";
 import { useHermit } from "../hermit-context";
 import { t } from "../i18n";
 import { radius, s } from "../theme";
@@ -20,7 +21,6 @@ import { usePalette } from "../use-palette";
 
 // Read at use, not at import: the word follows the app language (HM-SET-05).
 const word = () => t("HM-SET-03.confirmWord");
-const LIST = ["listData", "listMessages", "listKeys", "listCache", "listModel"] as const;
 
 interface Facts {
   initial: EraseScreen;
@@ -103,6 +103,7 @@ function Flow({ initial, hasLock, notifAccess }: Facts) {
 
 function Body(props: { screen: EraseScreen; hasLock: boolean; notifAccess: boolean; onType(text: string): void; onSubmit(): void; onWalletAck(): void; onRetry(): void }) {
   const p = usePalette();
+  const lines = eraseLines(Platform.OS);
   const { screen } = props;
   switch (screen.kind) {
     case "wallet_warning":
@@ -126,11 +127,12 @@ function Body(props: { screen: EraseScreen; hasLock: boolean; notifAccess: boole
       return (
         <View style={{ gap: s.lg }}>
           <T v="body">{t("HM-SET-03.body")}</T>
-          {/* What goes, on the page color with coral marks. */}
+          {/* What goes, on the page color with coral marks. On iOS the captured-messages line is not there:
+              capture is Android-only, and so is the permissions note under the list. */}
           <View style={{ gap: s.sm }}>
-            {LIST.map((k) => <NoteLine key={k} icon="trash-2" tone="coral" text={t(`HM-SET-03.${k}`)} textColor="text" v="body" />)}
+            {lines.list.map((k) => <NoteLine key={k} icon="trash-2" tone="coral" text={t(`HM-SET-03.${k}`)} textColor="text" v="body" />)}
           </View>
-          <NoteLine icon="info" text={t("HM-SET-03.permissionsStay")} />
+          {lines.permissionsStay ? <NoteLine icon="info" text={t("HM-SET-03.permissionsStay")} /> : null}
           {props.notifAccess ? <Btn label={t("HM-SET-03.openNotificationAccess")} kind="secondary" icon="settings" small onPress={openNotificationAccessSettings} /> : null}
           <Input
             label={t("HM-SET-03.typePrompt", { word: word() })}

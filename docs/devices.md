@@ -41,7 +41,24 @@ erases Hermit's data, including the downloaded model.
 
 The preview APK is an ordinary release build of `apps/mobile`. Set up as [CONTRIBUTING.md](../CONTRIBUTING.md) says
 for the Android app, then build `:app:assembleRelease` instead of `:app:assembleDebug`. A release build carries the
-app's code, so it runs without Metro. It signs with the key you name when Gradle runs, in the environment or as Gradle
+app's code, so it runs without Metro.
+
+To rebuild a published preview from its tag, give the build the same version the release workflow gave it first.
+`versionName` is the tag without the `v`; `versionCode` is the number printed in that release's notes. Run this from
+the repository root, on the tag's commit (the values here are examples; use the ones your release's notes print):
+
+```sh
+VERSION=0.1.0-preview.1 CODE=412 node -e '
+  const fs = require("node:fs");
+  const path = "apps/mobile/app.json";
+  const app = JSON.parse(fs.readFileSync(path, "utf8"));
+  app.expo.version = process.env.VERSION;
+  app.expo.android.versionCode = Number(process.env.CODE);
+  fs.writeFileSync(path, JSON.stringify(app, null, 2) + "\n");
+'
+```
+
+It signs with the key you name when Gradle runs, in the environment or as Gradle
 properties (for example in `~/.gradle/gradle.properties`), never in a file in the repository:
 
 | Environment | Gradle property |

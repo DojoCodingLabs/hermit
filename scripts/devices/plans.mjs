@@ -77,7 +77,7 @@ export function parseCli(argv) {
       allowPositionals: false,
       options: { data: { type: "string" } },
     });
-    return { values };
+    return { values: { ...values } };
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) };
   }

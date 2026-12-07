@@ -8,7 +8,7 @@
 // list with the status in words, cage refusals in coral, and the link to Activity.
 import { router } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import { briefingView, isBotNews, type Briefing, type BriefingItem, type NightJobId } from "@hermit/night";
 import { NewsSection } from "../components/BotReport";
 import { newsSection } from "../report-view";
@@ -17,6 +17,7 @@ import { Badge, Btn, Card, Empty, Failed, Group, Label, Loading, Note as NoteLin
 import { quoted } from "../format";
 import { useHermit } from "../hermit-context";
 import { t, useLocale } from "../i18n";
+import { isStackedRow } from "../scale-layout";
 import { skillName } from "../skill-names";
 import { s } from "../theme";
 import { usePalette } from "../use-palette";
@@ -25,6 +26,8 @@ import { usePalette } from "../use-palette";
 type Load = { kind: "loading" } | { kind: "error" } | { kind: "ready"; briefing: Briefing | undefined; waiting: string[] };
 
 export default function BriefingScreen() {
+  const { fontScale } = useWindowDimensions();
+  const stacked = isStackedRow(fontScale);
   const p = usePalette();
   const locale = useLocale();
   const { status } = useHermit();
@@ -174,14 +177,20 @@ export default function BriefingScreen() {
 
         <Label>{t("HM-NIGHT-02.log")}</Label>
         <Group>
-          {v.log.map((l) => (
-            <Row
-              key={l.job}
-              icon={JOB_ICON[l.job as NightJobId] ?? "list"}
-              title={t(l.jobKey)}
-              trailing={<Status text={`${t(l.statusKey)}${l.reasonKey ? ` (${t(l.reasonKey)})` : ""}`} icon={l.statusKey.endsWith(".ran") ? "circle-check" : "circle-pause"} />}
-            />
-          ))}
+          {v.log.map((l) => {
+            const statusText = `${t(l.statusKey)}${l.reasonKey ? ` (${t(l.reasonKey)})` : ""}`;
+            const statusIcon = l.statusKey.endsWith(".ran") ? "circle-check" : "circle-pause";
+            return (
+              <Row
+                key={l.job}
+                icon={JOB_ICON[l.job as NightJobId] ?? "list"}
+                title={t(l.jobKey)}
+                {...(stacked
+                  ? { sub: <Status text={statusText} icon={statusIcon} stacked /> }
+                  : { trailing: <Status text={statusText} icon={statusIcon} /> })}
+              />
+            );
+          })}
         </Group>
         {v.refusals.length ? (
           // Blocked overnight by the cage: coral marks on the page color.

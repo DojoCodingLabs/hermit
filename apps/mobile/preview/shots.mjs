@@ -278,6 +278,14 @@ export const shots = [
     { id: "HM-ACT-02", name: "Activity entry at 200% text", route: "activity-entry", params: { seq: "41" }, file: "activity-entry-x2" },
     { id: "HM-APPR-01", name: "Approval sheet, a password, at 200% text", route: "index", variant: "credential", file: "index-credential-x2" },
     { id: "HM-MEM-01", name: "Memories, nothing saved yet, at 200% text", route: "memories", variant: "empty", file: "memories-empty-x2" },
+    { id: "HM-REM-01", name: "Reminders at 200% text", route: "reminders", file: "reminders-x2" },
+    { id: "HM-CAL-02", name: "Calendar choice at 200% text", route: "calendar", file: "calendar-x2" },
+    { id: "HM-MSG-01", name: "Messages at 200% text", route: "messages", file: "messages-x2" },
+    { id: "HM-MAIL-01", name: "Email accounts at 200% text", route: "mail", file: "mail-x2" },
+    { id: "HM-VAULT-01", name: "Vault at 200% text", route: "vault", file: "vault-x2" },
+    { id: "HM-MEM-01", name: "Memories at 200% text", route: "memories", file: "memories-x2" },
+    { id: "HM-NIGHT-01", name: "Night shift at 200% text", route: "night", file: "night-x2" },
+    { id: "HM-NIGHT-02", name: "Morning briefing at 200% text", route: "briefing", file: "briefing-x2" },
   ].map((x) => ({ ...other({ ...x, fontScale: 2 }), themes: ["light"] })),
 
   // Chat and approvals, more states

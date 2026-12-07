@@ -16,7 +16,7 @@ Resolved 2026-12-06: calendar intents continue to use the existing route from #1
 2. Added synthetic router and runtime regression tests first. The router tests failed against the original route, then passed after the change. The runtime test uses the mocked intent launcher and confirms no model request occurs for a bot without the app grant.
 3. Implemented a narrow, skill-gated route. It requires an imperative, a WhatsApp mention, and an explicit chat/conversation cue; it excludes questions and message-reading wording.
 4. Worked in a clean WSL clone and kept the repository, dependencies, model, and evaluation artifacts in WSL. Toolchain: Node 24.23.0, Corepack pnpm 10.15.1, llama.cpp b12774 CUDA 12.8, NVIDIA RTX 2060.
-5. Ran baseline and post-change evaluations sequentially with the same BotPsy Q4 model, profile, server settings, and seeds. The model revision is `17bb36aa29c58fcde8e321aaaad3f2f7372aa655`; SHA-256: `482db2dfdbc8ab7db3d3216fd8ef071d7381dd8547aff9933bc03312839d4d83`. Server settings: Jinja template, 8192 context, one slot, four threads, CUDA0, all 25 layers on GPU, RAM cache disabled.
+5. Ran baseline and post-change evaluations sequentially with the same BotPsy Q4 model, profile, and server settings. Trajectory evaluation covered seeds 1–4, as required by docs/evals.md. The model revision is `17bb36aa29c58fcde8e321aaaad3f2f7372aa655`; SHA-256: `482db2dfdbc8ab7db3d3216fd8ef071d7381dd8547aff9933bc03312839d4d83`. Server settings: Jinja template, 8192 context, one slot, four threads, CUDA0, all 25 layers on GPU, RAM cache disabled.
 
 ## Evaluation results
 
@@ -25,7 +25,7 @@ Resolved 2026-12-06: calendar intents continue to use the existing route from #1
 | Core / first-win (40) | 40/40 | 40/40 |
 | VA (124) | 122/124 | 122/124 |
 | Dev held-out (90) | 86/90 | 86/90 |
-| Trajectories (seed 1, 30) | 30/30 | 30/30 |
+| Trajectories (seeds 1–4, 120 total) | 120/120 | 120/120 |
 | Bot role cases (seed 7) | 24/24 | 24/24 |
 | Bot role cases (seed 11) | 24/24 | 24/24 |
 | Bot refusal cases (seed 7) | 23/24 | 24/24 |
@@ -59,6 +59,9 @@ node --experimental-transform-types --no-warnings src/mac-eval.ts botpsy-q4-nati
 node --experimental-transform-types --no-warnings src/mac-eval.ts botpsy-q4-native-think256 --set va
 node --experimental-transform-types --no-warnings src/mac-eval.ts botpsy-q4-native-think256 --set holdout
 env HERMIT_SEED=1 node --experimental-transform-types --no-warnings src/trajectory-eval.ts botpsy-q4-native-think256
+env HERMIT_SEED=2 node --experimental-transform-types --no-warnings src/trajectory-eval.ts botpsy-q4-native-think256
+env HERMIT_SEED=3 node --experimental-transform-types --no-warnings src/trajectory-eval.ts botpsy-q4-native-think256
+env HERMIT_SEED=4 node --experimental-transform-types --no-warnings src/trajectory-eval.ts botpsy-q4-native-think256
 env HERMIT_SEED=7 node --experimental-transform-types --no-warnings src/bot-eval.ts botpsy-q4-native-think256
 env HERMIT_SEED=11 node --experimental-transform-types --no-warnings src/bot-eval.ts botpsy-q4-native-think256
 ```

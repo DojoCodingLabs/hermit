@@ -340,7 +340,7 @@
   "HM-SITE-03.verifyStep3": "Compara el resultado con el SHA-256 de arriba. Si un solo carácter es distinto, no instales el archivo.",
   "HM-SITE-03.verifyStep4": "Opcional: con apksigner, del SDK de Android, comprueba que el certificado de firma coincide con el de arriba.",
   "HM-SITE-03.rebuildTitle": "Reconstrúyelo tú",
-  "HM-SITE-03.rebuildBody": "Cada versión se compila desde un commit etiquetado con un flujo público, así que puedes leer exactamente cómo. Puedes compilar la app tú desde esa etiqueta con la receta de abajo; tu archivo todavía no coincidirá byte a byte con el nuestro.",
+  "HM-SITE-03.rebuildBody": "Cada versión se compila desde un commit etiquetado con un flujo público, así que puedes leer exactamente cómo. Puedes compilar la app tú desde esa etiqueta con la receta de abajo, y la comprobación de la receta la compila dos veces en un contenedor fijado y compara los dos archivos byte a byte aparte de la firma. Si una recompilación coincide con nuestro archivo publicado es algo en lo que todavía se trabaja.",
   "HM-SITE-03.rebuildLink": "Leer la receta de compilación",
   "HM-SITE-03.rebuildPending": "Marcador: la receta llega con la primera versión.",
   "HM-SITE-03.sideloadTitle": "Instalar fuera de Google Play",

@@ -340,7 +340,7 @@
   "HM-SITE-03.verifyStep3": "Compare the result with the SHA-256 above. If a single character differs, don't install the file.",
   "HM-SITE-03.verifyStep4": "Optional: with the Android SDK's apksigner, check that the signing certificate matches the one above.",
   "HM-SITE-03.rebuildTitle": "Rebuild it yourself",
-  "HM-SITE-03.rebuildBody": "Every release is built from a tagged commit by a public workflow, so you can read exactly how. You can build the app yourself from that tag with the recipe below; your file won't match ours byte for byte yet.",
+  "HM-SITE-03.rebuildBody": "Every release is built from a tagged commit by a public workflow, so you can read exactly how. You can build the app yourself from that tag with the recipe below, and the recipe's check builds it twice in a pinned container and compares the two files byte for byte apart from the signature. Whether a rebuild matches our published file is still being worked on.",
   "HM-SITE-03.rebuildLink": "Read the build recipe",
   "HM-SITE-03.rebuildPending": "Placeholder: the recipe ships with the first release.",
   "HM-SITE-03.sideloadTitle": "Installing outside Google Play",

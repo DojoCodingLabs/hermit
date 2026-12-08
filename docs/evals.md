@@ -130,6 +130,55 @@ HERMIT_SEED=1 node --no-warnings src/trajectory-eval.ts botpsy-q4-native-think25
 
 Repeat with other seeds (`HERMIT_SEED=2`, `3`, `4`) and add the results. `--only <scenario-id>` runs one scenario, and `--out file.jsonl` keeps the transcripts.
 
+### Linux: Ubuntu 24.04 on WSL2 (x86_64, CUDA)
+
+This run used the prebuilt Ubuntu CUDA 12.8 x64 assets from [llama.cpp b12774](https://github.com/ggml-org/llama.cpp/releases/tag/b12774). The server and CUDA runtime libraries are separate release archives.
+
+From the repository root, install dependencies with `pnpm install`. In a second terminal, download and unpack the server and its runtime libraries:
+
+```sh
+LAB_DIR=$(mktemp -d) && cd "$LAB_DIR"
+curl -L -o llama-cuda.tar.gz https://github.com/ggml-org/llama.cpp/releases/download/b12774/llama-b12774-bin-ubuntu-cuda-12.8-x64.tar.gz
+curl -L -o cudart.tar.gz https://github.com/ggml-org/llama.cpp/releases/download/b12774/cudart-llama-b12774-bin-ubuntu-cuda-12.8-x64.tar.gz
+tar -xzf llama-cuda.tar.gz
+tar -xzf cudart.tar.gz
+export LD_LIBRARY_PATH="$PWD/llama-b12774:$PWD/cudart-llama-b12774-bin-ubuntu-cuda-12.8-x64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+./llama-b12774/llama-server --version
+./llama-b12774/llama-server --list-devices
+```
+
+The server reported `1.1.0-dev (build 12774, commit 171527522)` and listed `CUDA0: NVIDIA GeForce RTX 2060`. Download the pinned model in the same directory and verify it with Linux's `sha256sum`:
+
+```sh
+REV=17bb36aa29c58fcde8e321aaaad3f2f7372aa655
+curl -L -o botpsy-0.8b-q4_k_m-imat.gguf \
+  "https://huggingface.co/qvac/BotPsy-0.8B-GGUFs/resolve/$REV/botpsy-0.8b-q4_k_m-imat.gguf"
+sha256sum botpsy-0.8b-q4_k_m-imat.gguf
+# 482db2dfdbc8ab7db3d3216fd8ef071d7381dd8547aff9933bc03312839d4d83
+```
+
+Start the server from the same directory with the Mac lab flags plus the CUDA device and layer offload. Six threads matched this host's six physical CPU cores:
+
+```sh
+./llama-b12774/llama-server -m botpsy-0.8b-q4_k_m-imat.gguf --jinja -c 8192 --port 8090 \
+  -np 1 -t 6 --no-webui --cache-ram 0 --device CUDA0 -ngl 99
+```
+
+From the repository's `packages/eval` directory, run the same profile and seed:
+
+```sh
+node --experimental-transform-types --no-warnings src/mac-eval.ts botpsy-q4-native-think256
+HERMIT_SEED=1 node --experimental-transform-types --no-warnings src/trajectory-eval.ts botpsy-q4-native-think256
+```
+
+| Linux run | Result |
+| :-- | :-- |
+| System and CPU | Ubuntu 24.04.4 LTS on WSL2, x86_64; AMD Ryzen 5 3600, 6 physical cores / 12 threads; NVIDIA RTX 2060; Node 24.21.0 and pnpm 10.15.1 |
+| Profile | `botpsy-q4-native-think256` |
+| Model SHA-256 | `482db2dfdbc8ab7db3d3216fd8ef071d7381dd8547aff9933bc03312839d4d83` |
+| Core 40 | 40/40 (Spanish 20/20, English 20/20) |
+| Trajectory seed 1 | 30/30 scenarios |
+
 ## Web task families and the PDR-026 gate
 
 PDR-026 moves a web task family from Boost to the phone only when the phone passes the same gate Boost passes, on the same cases. The web eval measures that per family. The families come from [`web-on-phone.md`](research/web-on-phone.md): every web task carries one, with a one-line reason in the code. The web eval covers three of them. E is a known flow on a site the harness was built on, F a known flow on an unseen site in under 10 steps, and G an open-ended task across several sites. A to D and H run on other paths (search, connectors, x402, logins) and are measured elsewhere.

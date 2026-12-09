@@ -9,19 +9,21 @@
 // and Save pinned at the foot.
 import { router } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { AppState, View } from "react-native";
+import { AppState, useWindowDimensions, View } from "react-native";
 import { nightBackgroundView, nightSettingsView, type BackgroundState, type BackgroundStatus, type DeviceState, type NightJobId, type NightSettings } from "@hermit/night";
 import { backgroundStatus, nightConditions, openBatterySettings, syncNightSchedule, wakeNightShift } from "../adapters";
 import type { IconName } from "../components/Icon";
 import { Btn, Card, Failed, Footer, Group, Input, Label, Loading, Note as NoteLine, Notice, Page, Row, T, Toggle } from "../components/kit";
 import { useHermit } from "../hermit-context";
 import { t } from "../i18n";
+import { nightTimeMinWidth } from "../scale-layout";
 import { s } from "../theme";
 
 type Load = { kind: "loading" } | { kind: "error" } | { kind: "ready" };
 type Note = { key: string; error: boolean };
 
 export default function NightScreen() {
+  const { fontScale } = useWindowDimensions();
   const { status } = useHermit();
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [draft, setDraft] = useState<NightSettings>();
@@ -123,7 +125,7 @@ export default function NightScreen() {
       value={value}
       onChange={set}
       big
-      style={{ flex: 1, minWidth: 96 }}
+      style={{ flex: 1, minWidth: nightTimeMinWidth(fontScale) }}
       field={{ accessibilityHint: t("HM-NIGHT-01.timeHint"), keyboardType: "numbers-and-punctuation", maxLength: 5 }}
     />
   );

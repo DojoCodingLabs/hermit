@@ -14,6 +14,7 @@ import { useRouter } from "expo-router";
 import { groupAddress } from "../format";
 import { haptic } from "../haptics";
 import { t } from "../i18n";
+import { displayTitleStyle, isStackedRow, titleLineLimit } from "../scale-layout";
 import type { Pose } from "../mascot";
 import { font, radius, s, shadow, size, type ColorRole, type Palette } from "../theme";
 import { usePalette } from "../use-palette";
@@ -132,11 +133,11 @@ export function Btn({ label, kind = "primary", icon, onPress, full, disabled, bu
       accessibilityLabel={a11y ?? label}
       accessibilityHint={hint}
       accessibilityState={{ disabled: off, busy: !!busy }}
-      style={[{ minHeight: 48, minWidth: 48, alignSelf: full ? "stretch" : "flex-start", justifyContent: "center" }, style]}
+      style={[{ minHeight: 48, minWidth: 48, maxWidth: "100%", flexShrink: 1, alignSelf: full ? "stretch" : "flex-start", justifyContent: "center" }, style]}
     >
       <Animated.View
         style={[{
-          minHeight: small || kind === "text" ? 48 : 52, borderRadius: radius.pill, backgroundColor: l.bg,
+          maxWidth: "100%", minHeight: small || kind === "text" ? 48 : 52, borderRadius: radius.pill, backgroundColor: l.bg,
           paddingHorizontal: kind === "text" ? s.md : small ? s.lg : s.xl, paddingVertical: s.sm,
           flexDirection: "row", alignItems: "center", justifyContent: "center", gap: s.sm,
           opacity: disabled && kind === "text" ? 0.5 : 1,
@@ -187,13 +188,16 @@ export function Page<T>({ title, back = true, children, footer, action, subtitle
 }) {
   const p = usePalette();
   const router = useRouter();
+  const { fontScale } = useWindowDimensions();
   const y = useRef(new Animated.Value(0)).current;
   const past = y.interpolate({ inputRange: compact ? [0, 16] : [24, 56], outputRange: compact ? [0, 1] : [0, 1], extrapolate: "clamp" });
   const onScroll = Animated.event([{ nativeEvent: { contentOffset: { y } } }], { useNativeDriver: true });
   const scrolls = scroll || !!list;
+  // Cap oversized display headers slightly at extreme font scales (e.g. 200%) so single long words don't orphan a letter.
+  const displayScaleStyle = displayTitleStyle(fontScale, scale.display.size, scale.display.line);
   const head = (
     <>
-      {title && !compact ? <T v="display" role="header" style={{ marginTop: s.xs, marginBottom: subtitle ? s.sm : s.xl }}>{title}</T> : null}
+      {title && !compact ? <T v="display" role="header" style={[{ marginTop: s.xs, marginBottom: subtitle ? s.sm : s.xl }, displayScaleStyle]}>{title}</T> : null}
       {subtitle ? <View style={{ marginBottom: s.xl }}>{subtitle}</View> : null}
     </>
   );
@@ -438,11 +442,11 @@ export function TitleLine({ title, lines, aside, asideV = "footnote", asideColor
   mark?: ReactNode;
 }) {
   const { fontScale } = useWindowDimensions();
-  const stacked = fontScale >= 1.3;
+  const stacked = isStackedRow(fontScale);
   return (
     <View style={stacked ? { gap: 2 } : { flexDirection: "row", alignItems: "baseline", gap: s.sm }}>
       <View style={[{ flexDirection: "row", alignItems: "center", gap: s.xs }, stacked ? null : { flex: 1 }]}>
-        <T v="bodyStrong" lines={lines} style={{ flexShrink: 1 }}>{title}</T>
+        <T v="bodyStrong" lines={titleLineLimit(fontScale, lines)} style={{ flexShrink: 1 }}>{title}</T>
         {mark}
       </View>
       {aside ? <T v={asideV} color={asideColor} tabular>{aside}</T> : null}
@@ -460,12 +464,12 @@ export function WholeAddress({ address, v = "monoSmall", color = "soft" }: { add
 }
 
 /** A trailing status on a row: a short word in the secondary color, with an optional icon. */
-export function Status({ text, tone = "soft", icon }: { text: string; tone?: "soft" | "link" | "coral" | "amber"; icon?: IconName }) {
+export function Status({ text, tone = "soft", icon, stacked }: { text: string; tone?: "soft" | "link" | "coral" | "amber"; icon?: IconName; stacked?: boolean }) {
   const p = usePalette();
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 4, maxWidth: 168, flexShrink: 1 }}>
-      {icon ? <Icon name={icon} size={20} color={p[tone]} /> : null}
-      <T v="small" color={tone} style={{ textAlign: "right", flexShrink: 1 }}>{text}</T>
+    <View style={[{ flexDirection: "row", alignItems: stacked ? "flex-start" : "center", gap: 4, flexShrink: 1 }, stacked ? null : { maxWidth: 168 }]}>
+      {icon ? <View style={stacked ? { paddingTop: 2 } : undefined}><Icon name={icon} size={20} color={p[tone]} /></View> : null}
+      <T v="small" color={tone} style={{ textAlign: stacked ? "left" : "right", flexShrink: 1 }}>{text}</T>
     </View>
   );
 }

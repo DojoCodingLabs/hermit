@@ -6,18 +6,20 @@
 import { openHermitChat } from "../open-chat";
 import { router } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { Alert, AppState } from "react-native";
+import { Alert, AppState, useWindowDimensions } from "react-native";
 import type { Reminder } from "@hermit/core";
 import { Btn, Empty, Failed, Group, Loading, Notice, Page, Row, Status, T } from "../components/kit";
 import { ahead } from "../format";
 import { useHermit } from "../hermit-context";
 import { currentLocale, t } from "../i18n";
+import { isStackedRow } from "../scale-layout";
 import { s } from "../theme";
 
 type Load = { kind: "loading" } | { kind: "error" } | { kind: "ready"; rows: Reminder[] };
 type Note = { key: string; error: boolean };
 
 export default function Reminders() {
+  const { fontScale } = useWindowDimensions();
   const { status } = useHermit();
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [busy, setBusy] = useState<number>();
@@ -109,7 +111,7 @@ export default function Reminders() {
           return (
             <Row
               key={item.id}
-              title={<T v="body" lines={2}>{item.text}</T>}
+              title={<T v="body" lines={isStackedRow(fontScale) ? undefined : 2}>{item.text}</T>}
               sub={<T v="footnote" color="soft">{when}</T>}
               trailing={busy === item.id ? (
                 <Status text={t("HM-REM-01.cancelling")} />

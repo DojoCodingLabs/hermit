@@ -6,6 +6,7 @@
 //   node scripts/devices/plans.mjs [--data DIR]
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 import { readEntries } from "./table.mjs";
 
 /** A row is marked when another count beat the plan by more than this. Each count is the mean of only two calls. */
@@ -61,9 +62,38 @@ export function renderPlans(entries) {
   return [HEADER, ALIGN, ...body].map((cells) => `| ${cells.map(cell).join(" | ")} |`).join("\n");
 }
 
+export const USAGE = [
+  "usage:",
+  "  node scripts/devices/plans.mjs [--data DIR]    prints each report's planned thread count next to the counts its sweep timed",
+].join("\n");
+
+/** The command line, or a usage error: an unknown flag or argument, or --data with no value, is refused. */
+export function parseCli(argv) {
+  if (argv.includes("--help") || argv.includes("-h")) return { help: true };
+  try {
+    const { values } = parseArgs({
+      args: argv,
+      strict: true,
+      allowPositionals: false,
+      options: { data: { type: "string" } },
+    });
+    return { values: { ...values } };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 function main(argv) {
-  const i = argv.indexOf("--data");
-  const data = i >= 0 ? argv[i + 1] : join(ROOT, "data", "devices");
+  const cli = parseCli(argv);
+  if (cli.help) {
+    console.log(USAGE);
+    return 0;
+  }
+  if (cli.error) {
+    console.error(cli.error + "\n" + USAGE);
+    return 1;
+  }
+  const data = cli.values.data ?? join(ROOT, "data", "devices");
   console.log(renderPlans(readEntries(data)));
   return 0;
 }

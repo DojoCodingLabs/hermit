@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BEAT_PLAN_PERCENT, planRows, renderPlans } from "./plans.mjs";
+import { BEAT_PLAN_PERCENT, parseCli, planRows, renderPlans } from "./plans.mjs";
 import { writeReport } from "./validate.mjs";
 
 const GOOD = JSON.parse(readFileSync(new URL("./fixtures/good-report.json", import.meta.url), "utf8"));
@@ -123,4 +123,29 @@ test("the CLI reads checked data files and only prints", () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+for (const flag of ["--help", "-h"]) {
+  test("parseCli answers " + flag + " with help", () => {
+    assert.deepEqual(parseCli([flag]), { help: true });
+  });
+}
+
+test("parseCli reads --data DIR, and no flags means no values", () => {
+  assert.deepEqual(parseCli(["--data", "data/devices"]), { values: { data: "data/devices" } });
+  assert.deepEqual(parseCli([]), { values: {} });
+});
+
+for (const args of [["--chek"], ["extra"], ["--data"], ["--data", "--help-me"]]) {
+  test("parseCli refuses " + args.join(" ") + " with a message", () => {
+    const cli = parseCli(args);
+    assert.equal(typeof cli.error, "string");
+    assert.ok(cli.error.length > 0);
+  });
+}
+
+test("the CLI prints the usage for --help and exits 0", () => {
+  const out = execFileSync(process.execPath, [SCRIPT, "--help"], { encoding: "utf8" });
+  assert.ok(out.startsWith("usage:"));
+  assert.match(out, /node scripts\/devices\/plans\.mjs \[--data DIR\]/);
 });

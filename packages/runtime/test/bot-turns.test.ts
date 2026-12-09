@@ -4,7 +4,7 @@
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, test, vi } from "vitest";
-import { createMemory, SKILL_GROUPS, type NewBotRow, type WebHop } from "@hermit/core";
+import { conversationId, createMemory, SKILL_GROUPS, type NewBotRow, type WebHop } from "@hermit/core";
 import type { StepEvent } from "@hermit/agent";
 import { profileById } from "@hermit/model";
 import { cacheKeyFor } from "../src/bot-api.ts";
@@ -110,6 +110,42 @@ test("a read-only bot declines explicit WhatsApp chat opens in code without a mo
     expect.soft(await w.hermit.send(s, text), text).toMatchObject({ kind: "reply", text: copy(lang, "HM-BOT-02.withheld", { what: copy(lang, "HM-BOT-02.what.apps") }) });
   }
   expect(w.requests).toHaveLength(0);
+});
+test("a read-only bot can read when opening WhatsApp is only context for the read", async () => {
+  const requests = [
+    ["es-419", "abre el chat de WhatsApp con Ana Prueba y léeme lo último"],
+    ["en", "open WhatsApp with Ana Prueba and read what she wrote"],
+    ["es-419", "abre el chat de Ana en WhatsApp y dime qué dijo"],
+  ] as const;
+  for (const [lang, say] of requests) {
+    const w = await setup(['{"choice":"read_messages","args":{"contact":"Ana Prueba"}}', '{"choice":"respond"}', "Ana Prueba escribió sobre el lunes."]);
+    await w.store.create({ id: "b3", name: "Lector", role: "Lees los mensajes.", grants: ["messages_read"], sources: none, mode: null });
+    const view = await w.hermit.send(await w.hermit.resumeSession("b3"), say);
+    expect.soft(view.kind, say).toBe("reply");
+    expect.soft(w.requests.length, say).toBeGreaterThan(0);
+    expect.soft(menuIn(w.requests[0]!), say).toContain("read_messages");
+    expect.soft(JSON.stringify(view), say).not.toContain(copy(lang, "HM-BOT-02.what.apps"));
+  }
+});
+test("a bot with read and reply grants can answer when opening WhatsApp is only context for the reply", async () => {
+  const requests = [
+    ["es-419", "abre WhatsApp con Ana Prueba y dile que llego tarde", "Voy tarde."],
+    ["en", "open WhatsApp with Ana Prueba and tell her I'm late", "I'm running late."],
+  ] as const;
+  for (const [lang, say, text] of requests) {
+    const w = await setup([
+      '{"choice":"read_messages","args":{"contact":"Ana Prueba"}}',
+      JSON.stringify({ choice: "reply_message", args: { conversationId: conversationId("whatsapp", "ana"), text } }),
+      '{"choice":"respond"}',
+      "Enviado.",
+    ]);
+    await w.store.create({ id: "b4", name: "Respondedor", role: "Lees y respondes mensajes.", grants: ["messages_read", "messages_reply"], sources: none, mode: null });
+    const view = await w.hermit.send(await w.hermit.resumeSession("b4"), say);
+    expect.soft(view.kind, say).toBe("reply");
+    expect.soft(w.requests.length, say).toBeGreaterThan(0);
+    expect.soft(w.requests.some((req) => menuIn(req).includes("reply_message")), say).toBe(true);
+    expect.soft(w.sent, lang).toContain(text);
+  }
 });
 test("a request for a skill the bot lacks is refused even when the reads that ride along are held", async () => {
   const w = await setup([]);

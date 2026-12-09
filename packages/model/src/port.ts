@@ -183,7 +183,9 @@ export function createModelPort(engine: CompletionEngine, profile: ModelProfile,
         // whether someone replied or wrote is a read (REPLY_STATUS), and the bot's read skill serves it.
         const status = isStatusRead(lastUser);
         const groupOf = new Map<string, SkillDef["group"]>([...skills, ...options.withheld.skills].map((d) => [d.id as string, d.group]));
-        const requested = status ? [] : wide.skills.filter((s) => !FINDING_GROUPS.has(groupOf.get(s.id as string) ?? ("" as never)));
+        const requested = status ? [] : wide.requested
+          ? wide.skills.filter((s) => s.id === wide.requested)
+          : wide.skills.filter((s) => !FINDING_GROUPS.has(groupOf.get(s.id as string) ?? ("" as never)));
         const sought = requested.length ? requested : wide.skills;
         if (wide.skills.length < union.length && sought.every((s) => !have.has(s.id as string))) {
           for (const s of sought) {

@@ -43,6 +43,8 @@ interface Hint {
   force: boolean | ((text: string, clock?: RouteClock) => boolean);
   /** The hint applies only when this skill is offered (intent skills, SL-58): without it, routing is as before. */
   needs?: string;
+  /** The skill whose permission the code should name if this request is withheld. */
+  requested?: string;
 }
 
 // SL-58 intent skills. Sending words are imperative requests, never questions ("¿me escribió Ana un correo?").
@@ -56,6 +58,8 @@ const OPEN_WHATSAPP_CHAT = {
   test: (text: string) =>
     !QUESTION.test(text) &&
     !/(?<![\p{L}])(?:messages?|mensajes?)(?![\p{L}])/iu.test(text) &&
+    !/(?<![\p{L}])(?:group|grupo)\s+chat(?![\p{L}])/iu.test(text) &&
+    !/(?<![\p{L}])(?:my|mi|our|nuestro)\s+(?:(?:whatsapp|wasap|wsp|guasap)\s+)?chat(?![\p{L}])/iu.test(text) &&
     imperative("open|abr[eí]|abrir|abra|abran|ábreme|abreme|abrime").test(text) &&
     WHATSAPP.test(text) &&
     /(?<![\p{L}])(?:with|con|chat|conversation|conversaci[oó]n)(?![\p{L}])/iu.test(text),
@@ -82,7 +86,6 @@ const INTENT_HINTS:{ alarm: Hint; contact: Hint; apps: readonly Hint[] } = {
     skills: ["add_contact"], force: true, needs: "add_contact",
   },
   apps: [
-    { pattern: OPEN_WHATSAPP_CHAT, skills: ["open_whatsapp_chat"], force: true, needs: "open_whatsapp_chat" },
     { pattern: sending(/(?<![\p{L}])(?:sms|mensaje de texto|text message)(?![\p{L}])/iu), skills: ["compose_sms"], force: true, needs: "compose_sms" },
     { pattern: { test: (t) => imperative("e-?mail").test(t) || sending(/(?<![\p{L}])(?:correo|e-?mail|mail|imeil)(?![\p{L}])/iu).test(t) }, skills: ["compose_email"], force: true, needs: "compose_email" },
     // US-APP-01: a number the user gave goes straight to a new WhatsApp chat; a name may be a chat read_messages knows.
@@ -277,7 +280,10 @@ const HINTS: readonly Hint[] = [
   },
   ...INTENT_HINTS.apps,
   { pattern: phrase(REPLY_COMMAND_WORDS), skills: ["reply_message", "read_messages"], force: true },
-  { pattern: phrase(String.raw`qu[eé] me perd[ií]|what did i miss|ponme al d[ií]a|catch me up|qu[eé] hay de nuevo|resum(en|eme|ir|e|[ií])( de)? (mis|los) (mensajes|chats)|summari[sz]e my (messages|chats)|me escribi[oó]|me escribieron|me dijo|q dijo|me mand[oó] algo|me contest[oó]|(see|check) if (my )?\S+ (answered|replied|wrote|texted)|revis[aá] (el grupo|mis mensajes|el chat|los mensajes)|fij[aá]te si \S+ (contest[oó]|respondi[oó]|escribi[oó])|what \w+ (said|wrote|texted)|if \w+ (wrote|texted|replied|answered)|texted me|text me\??$|did \w+ (write|text)|(último|ultimo|last) mensaje|mensajes de|messages from|\w+'s messages|new (messages|whatsapps?)|mensajes nuevos`), skills: ["read_messages"], force: true },
+  { pattern: phrase(String.raw`qu[eé] me perd[ií]|what did i miss|ponme al d[ií]a|catch me up|qu[eé] hay de nuevo|resum(en|eme|ir|e|[ií])( de)? (mis|los) (mensajes|chats)|summari[sz]e my (messages|chats)|me escribi[oó]|me escribieron|me dijo|q dijo|dime qu[eé] (dijo|escribi[oó])|l[eé]eme lo (?:último|ultimo)|me mand[oó] algo|me contest[oó]|(see|check) if (my )?\S+ (answered|replied|wrote|texted)|revis[aá] (el grupo|mis mensajes|el chat|los mensajes)|fij[aá]te si \S+ (contest[oó]|respondi[oó]|escribi[oó])|what \w+ (said|wrote|texted|sent)|if \w+ (wrote|texted|replied|answered)|texted me|text me\??$|did \w+ (write|text)|(último|ultimo|last) mensaje|mensajes de|messages from|\w+'s messages|new (messages|whatsapps?)|mensajes nuevos`), skills: ["read_messages"], force: true },
+  // Issue 109: an open-only request offers the composer without forcing it; this skill needs message text.
+  // Read and reply routes come first because opening is only supported as part of composing a WhatsApp message.
+  { pattern: OPEN_WHATSAPP_CHAT, skills: ["read_messages", "reply_message", "open_whatsapp_chat"], force: false, needs: "open_whatsapp_chat", requested: "open_whatsapp_chat" },
   // US-WEB-01: a link in the user's words is a page to read. After reminders, memory and replies ("recuérdame leer
   // https://...", "dile a Ana que lea https://..." stay those), before the loose mail, message and recall hints.
   { pattern: /(?:https?:\/\/|(?<![\p{L}\p{N}.@])www\.)[^\s/]+\.[^\s]+/iu, skills: ["read_web"], force: true },
@@ -305,6 +311,8 @@ export interface Route<T> {
   skills: readonly T[];
   /** Call one of these skills (tool_choice "required"). */
   force: boolean;
+  /** The skill whose permission this specific request needs. */
+  requested?: string;
   /** Nothing on the menu does this (calls, purchases, payments, bookings, weather): answer in words only. */
   outOfScope?: boolean;
 }
@@ -321,7 +329,7 @@ export function routeIntent<T extends Pick<SkillDef, "id">>(userText: string, of
     if (!h.pattern.test(userText, clock)) continue;
     const narrowed = offered.filter((s) => h.skills.includes(s.id as string));
     if (!narrowed.length) continue;
-    return { skills: narrowed, force: typeof h.force === "function" ? h.force(userText, clock) : h.force };
+    return { skills: narrowed, force: typeof h.force === "function" ? h.force(userText, clock) : h.force, ...(h.requested ? { requested: h.requested } : {}) };
   }
   return OUT_OF_SCOPE.test(userText) ? { skills: offered, force: false, outOfScope: true } : { skills: offered, force: false };
 }

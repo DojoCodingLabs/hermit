@@ -483,9 +483,23 @@ describe("a question never becomes an action (Task 19 review C1, I1)", () => {
   test.each([
     "abre WhatsApp con Carlos Demo",
     "open WhatsApp with Carlos Demo",
-  ])("%s routes to opening a WhatsApp chat, forced", (text) => {
-    expect(route(text)).toEqual(["open_whatsapp_chat"]);
-    expect(routeIntent(text, all).force).toBe(true);
+  ])("%s offers WhatsApp read, reply and opening without forcing a message", (text) => {
+    expect(route(text).sort()).toEqual(["open_whatsapp_chat", "read_messages", "reply_message"]);
+    expect(routeIntent(text, all).force).toBe(false);
+    expect(routeIntent(text, all).requested).toBe("open_whatsapp_chat");
+  });
+  test.each([
+    ["abre el chat de WhatsApp con Ana Prueba y léeme lo último", ["read_messages"], true],
+    ["open WhatsApp with Ana Prueba and read what she wrote", ["read_messages"], true],
+    ["abre WhatsApp con Ana Prueba y dile que llego tarde", ["open_whatsapp_chat", "read_messages", "reply_message"], true],
+    ["open WhatsApp with Ana Prueba and tell her I'm late", ["open_whatsapp_chat", "read_messages", "reply_message"], true],
+    ["abre el chat de Ana en WhatsApp y dime qué dijo", ["read_messages"], true],
+    ["open my WhatsApp chat with Ana Prueba", ["read_messages"], false],
+    ["open WhatsApp group chat", ["read_messages"], false],
+  ])("%s keeps its read or reply route", (text, expected, force) => {
+    expect(route(text).sort()).toEqual(expected.sort());
+    expect(routeIntent(text, all).force).toBe(force);
+    if (!expected.includes("reply_message")) expect(route(text)).not.toContain("open_whatsapp_chat");
   });
 });
 

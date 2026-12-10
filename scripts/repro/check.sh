@@ -15,7 +15,32 @@ export CODE="${CODE:-412}"
 docker build -f scripts/repro/Dockerfile -t "$IMAGE" scripts/repro
 
 WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
+
+cleanup() {
+  status=$?
+  trap - EXIT
+
+  if [ -n "${WORK:-}" ] && [ -d "$WORK" ]; then
+    # Container builds create root-owned files in the mounted source/output trees.
+    # Remove those from inside a root container before removing the host temporary directory.
+    if [ -n "${IMAGE:-}" ] && docker image inspect "$IMAGE" >/dev/null 2>&1; then
+      if ! docker run --rm -v "$WORK:/work" "$IMAGE" \
+          sh -c 'find /work -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +'; then
+        echo "check.sh: container cleanup failed" >&2
+        if [ "$status" -eq 0 ]; then status=1; fi
+      fi
+    fi
+
+    if ! rm -rf "$WORK"; then
+      echo "check.sh: could not remove $WORK" >&2
+      if [ "$status" -eq 0 ]; then status=1; fi
+    fi
+  fi
+
+  exit "$status"
+}
+
+trap cleanup EXIT
 for run in 1 2; do
   SRC="$WORK/src$run"
   mkdir -p "$SRC" "$WORK/out$run"

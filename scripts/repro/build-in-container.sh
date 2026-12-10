@@ -2,7 +2,7 @@
 # Runs inside the repro container with the source at /build/hermit (see Dockerfile).
 # Mirrors .github/workflows/release-apk.yml step for step, ending with an unsigned-by-any
 # key of the builder's own (no signing env is set here, so Gradle debug-signs): the check
-# compares contents apart from META-INF/, so the signer does not matter. Usage:
+# compares contents apart from the META-INF signature files, so the signer does not matter. Usage:
 #   build-in-container.sh <output apk path>
 set -euo pipefail
 cd /build/hermit

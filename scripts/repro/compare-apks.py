@@ -1,21 +1,29 @@
 #!/usr/bin/env python3
-"""Compare two APKs apart from META-INF/ (signatures): entry names, order, timestamps,
-sizes and SHA-256 of every other entry. Exit 1 and list the differences when they differ,
-so a reproducibility check can gate on it. Usage: compare-apks.py <a.apk> <b.apk>
+"""Compare two APKs apart from the META-INF signature files (MANIFEST.MF, *.SF, *.RSA,
+*.DSA, *.EC): entry names, order, timestamps, sizes and SHA-256 of every other entry,
+META-INF/services/ included. Exit 1 and list the differences when they differ, so a
+reproducibility check can gate on it. Usage: compare-apks.py <a.apk> <b.apk>
 """
 import hashlib
 import sys
 import zipfile
 
 
+def is_signature_file(name):
+    if not name.startswith("META-INF/"):
+        return False
+    base = name.rsplit("/", 1)[-1].upper()
+    return base == "MANIFEST.MF" or base.endswith((".SF", ".RSA", ".DSA", ".EC"))
+
+
 def entries(path):
     with zipfile.ZipFile(path) as zf:
         infos = zf.infolist()
-        meta = [i for i in infos if i.filename.startswith("META-INF/")]
+        meta = [i for i in infos if is_signature_file(i.filename)]
         body = {}
         order = []
         for info in infos:
-            if info.filename.startswith("META-INF/"):
+            if is_signature_file(info.filename):
                 continue
             digest = hashlib.sha256(zf.read(info.filename)).hexdigest()
             body[info.filename] = (info.date_time, info.file_size, info.compress_type, digest)
@@ -61,7 +69,7 @@ def main():
         if len(problems) > 30:
             print(f"  ... and {len(problems) - 30} more differing entries")
         return 1
-    print(f"MATCH apart from META-INF/: {len(order_a)} entries identical (names, order, timestamps, sizes, contents)")
+    print(f"MATCH apart from META-INF signature files: {len(order_a)} entries identical (names, order, timestamps, sizes, contents)")
     return 0
 
 

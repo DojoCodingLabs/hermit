@@ -130,6 +130,71 @@ HERMIT_SEED=1 node --no-warnings src/trajectory-eval.ts botpsy-q4-native-think25
 
 Repeat with other seeds (`HERMIT_SEED=2`, `3`, `4`) and add the results. `--only <scenario-id>` runs one scenario, and `--out file.jsonl` keeps the transcripts.
 
+### Linux (x86_64)
+
+Use the pinned [llama.cpp b12774 release](https://github.com/ggml-org/llama.cpp/releases/tag/b12774). The CPU-only path needs no NVIDIA GPU or CUDA runtime. The CUDA 12.8 variant is optional.
+
+From the repository root, install dependencies with `pnpm install`. In a second terminal, create a directory for the server and model:
+
+```sh
+LAB_DIR=$(mktemp -d) && cd "$LAB_DIR"
+```
+
+Choose one server build below. **CPU-only server:** download and unpack the Ubuntu x64 release archive:
+
+```sh
+curl -L -o llama-cpu.tar.gz https://github.com/ggml-org/llama.cpp/releases/download/b12774/llama-b12774-bin-ubuntu-x64.tar.gz
+tar -xzf llama-cpu.tar.gz
+./llama-b12774/llama-server --version
+```
+
+**CUDA 12.8 server.** If you have an NVIDIA GPU, download and unpack both the server and runtime libraries:
+
+```sh
+curl -L -o llama-cuda.tar.gz https://github.com/ggml-org/llama.cpp/releases/download/b12774/llama-b12774-bin-ubuntu-cuda-12.8-x64.tar.gz
+curl -L -o cudart.tar.gz https://github.com/ggml-org/llama.cpp/releases/download/b12774/cudart-llama-b12774-bin-ubuntu-cuda-12.8-x64.tar.gz
+tar -xzf llama-cuda.tar.gz
+tar -xzf cudart.tar.gz
+export LD_LIBRARY_PATH="$PWD/llama-b12774:$PWD/cudart-llama-b12774-bin-ubuntu-cuda-12.8-x64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+./llama-b12774/llama-server --version
+./llama-b12774/llama-server --list-devices
+```
+
+Download the pinned model into the same directory and verify it with Linux's `sha256sum`:
+
+```sh
+REV=17bb36aa29c58fcde8e321aaaad3f2f7372aa655
+curl -L -o botpsy-0.8b-q4_k_m-imat.gguf \
+  "https://huggingface.co/qvac/BotPsy-0.8B-GGUFs/resolve/$REV/botpsy-0.8b-q4_k_m-imat.gguf"
+sha256sum botpsy-0.8b-q4_k_m-imat.gguf
+# 482db2dfdbc8ab7db3d3216fd8ef071d7381dd8547aff9933bc03312839d4d83
+```
+
+**Start the server.** Set `THREADS` to your performance-core count. Use the CPU command for the CPU-only archive:
+
+```sh
+THREADS=6 # replace 6 with your performance-core count
+./llama-b12774/llama-server -m botpsy-0.8b-q4_k_m-imat.gguf --jinja -c 8192 --port 8090 \
+  -np 1 -t "$THREADS" --no-webui --cache-ram 0
+```
+
+For the CUDA archive, check that `--list-devices` shows the GPU, then start the server with CUDA offload:
+
+```sh
+THREADS=6 # replace 6 with your performance-core count
+./llama-b12774/llama-server -m botpsy-0.8b-q4_k_m-imat.gguf --jinja -c 8192 --port 8090 \
+  -np 1 -t "$THREADS" --no-webui --cache-ram 0 --device CUDA0 -ngl 99
+```
+
+In another terminal, from the repository's `packages/eval` directory, run the same profile and seed as the Mac lab:
+
+```sh
+node --no-warnings src/mac-eval.ts botpsy-q4-native-think256
+HERMIT_SEED=1 node --no-warnings src/trajectory-eval.ts botpsy-q4-native-think256
+```
+
+Tested on Ubuntu 24.04.4 x86_64 with llama.cpp b12774 CUDA 12.8: core 40 scored 40/40 and trajectory seed 1 scored 30/30. Only the CUDA path has been tested.
+
 ## Web task families and the PDR-026 gate
 
 PDR-026 moves a web task family from Boost to the phone only when the phone passes the same gate Boost passes, on the same cases. The web eval measures that per family. The families come from [`web-on-phone.md`](research/web-on-phone.md): every web task carries one, with a one-line reason in the code. The web eval covers three of them. E is a known flow on a site the harness was built on, F a known flow on an unseen site in under 10 steps, and G an open-ended task across several sites. A to D and H run on other paths (search, connectors, x402, logins) and are measured elsewhere.

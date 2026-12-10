@@ -1,8 +1,9 @@
 name: Reproducible APK check
 
 # #26: two container builds of the preview APK from clean copies, at the same absolute
-# path, compared apart from META-INF/ (scripts/repro/check.sh). Runs when the check itself
-# or the lockfile changes, on demand, and weekly, so a change that breaks reproducibility
+# path, compared apart from the META-INF signature files (scripts/repro/check.sh). Runs
+# when the check itself, the lockfile, app.json or a plugin changes, on demand, and weekly,
+# so a change that breaks reproducibility
 # is caught here rather than by someone rebuilding by hand.
 on:
   workflow_dispatch:
@@ -13,6 +14,8 @@ on:
       - "scripts/repro/**"
       - ".github/workflows/repro.yml"
       - "pnpm-lock.yaml"
+      - "apps/mobile/app.json"
+      - "apps/mobile/plugins/**"
 
 permissions:
   contents: read

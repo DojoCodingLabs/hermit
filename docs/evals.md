@@ -130,14 +130,27 @@ HERMIT_SEED=1 node --no-warnings src/trajectory-eval.ts botpsy-q4-native-think25
 
 Repeat with other seeds (`HERMIT_SEED=2`, `3`, `4`) and add the results. `--only <scenario-id>` runs one scenario, and `--out file.jsonl` keeps the transcripts.
 
-### Linux: Ubuntu 24.04 on WSL2 (x86_64, CUDA)
+### Linux (x86_64)
 
-This run used the prebuilt Ubuntu CUDA 12.8 x64 assets from [llama.cpp b12774](https://github.com/ggml-org/llama.cpp/releases/tag/b12774). The server and CUDA runtime libraries are separate release archives.
+Use the pinned [llama.cpp b12774 release](https://github.com/ggml-org/llama.cpp/releases/tag/b12774). The CPU-only path needs no NVIDIA GPU or CUDA runtime. The CUDA 12.8 variant is optional.
 
-From the repository root, install dependencies with `pnpm install`. In a second terminal, download and unpack the server and its runtime libraries:
+From the repository root, install dependencies with `pnpm install`. In a second terminal, create a directory for the server and model:
 
 ```sh
 LAB_DIR=$(mktemp -d) && cd "$LAB_DIR"
+```
+
+Choose one server build below. **CPU-only server:** download and unpack the Ubuntu x64 release archive:
+
+```sh
+curl -L -o llama-cpu.tar.gz https://github.com/ggml-org/llama.cpp/releases/download/b12774/llama-b12774-bin-ubuntu-x64.tar.gz
+tar -xzf llama-cpu.tar.gz
+./llama-b12774/llama-server --version
+```
+
+**CUDA 12.8 server.** If you have an NVIDIA GPU, download and unpack both the server and runtime libraries:
+
+```sh
 curl -L -o llama-cuda.tar.gz https://github.com/ggml-org/llama.cpp/releases/download/b12774/llama-b12774-bin-ubuntu-cuda-12.8-x64.tar.gz
 curl -L -o cudart.tar.gz https://github.com/ggml-org/llama.cpp/releases/download/b12774/cudart-llama-b12774-bin-ubuntu-cuda-12.8-x64.tar.gz
 tar -xzf llama-cuda.tar.gz
@@ -147,7 +160,7 @@ export LD_LIBRARY_PATH="$PWD/llama-b12774:$PWD/cudart-llama-b12774-bin-ubuntu-cu
 ./llama-b12774/llama-server --list-devices
 ```
 
-The server reported `1.1.0-dev (build 12774, commit 171527522)` and listed `CUDA0: NVIDIA GeForce RTX 2060`. Download the pinned model in the same directory and verify it with Linux's `sha256sum`:
+Download the pinned model into the same directory and verify it with Linux's `sha256sum`:
 
 ```sh
 REV=17bb36aa29c58fcde8e321aaaad3f2f7372aa655
@@ -157,27 +170,30 @@ sha256sum botpsy-0.8b-q4_k_m-imat.gguf
 # 482db2dfdbc8ab7db3d3216fd8ef071d7381dd8547aff9933bc03312839d4d83
 ```
 
-Start the server from the same directory with the Mac lab flags plus the CUDA device and layer offload. Six threads matched this host's six physical CPU cores:
+**Start the server.** Set `THREADS` to your performance-core count. Use the CPU command for the CPU-only archive:
 
 ```sh
+THREADS=6 # replace 6 with your performance-core count
 ./llama-b12774/llama-server -m botpsy-0.8b-q4_k_m-imat.gguf --jinja -c 8192 --port 8090 \
-  -np 1 -t 6 --no-webui --cache-ram 0 --device CUDA0 -ngl 99
+  -np 1 -t "$THREADS" --no-webui --cache-ram 0
 ```
 
-From the repository's `packages/eval` directory, run the same profile and seed:
+For the CUDA archive, check that `--list-devices` shows the GPU, then start the server with CUDA offload:
 
 ```sh
-node --experimental-transform-types --no-warnings src/mac-eval.ts botpsy-q4-native-think256
-HERMIT_SEED=1 node --experimental-transform-types --no-warnings src/trajectory-eval.ts botpsy-q4-native-think256
+THREADS=6 # replace 6 with your performance-core count
+./llama-b12774/llama-server -m botpsy-0.8b-q4_k_m-imat.gguf --jinja -c 8192 --port 8090 \
+  -np 1 -t "$THREADS" --no-webui --cache-ram 0 --device CUDA0 -ngl 99
 ```
 
-| Linux run | Result |
-| :-- | :-- |
-| System and CPU | Ubuntu 24.04.4 LTS on WSL2, x86_64; AMD Ryzen 5 3600, 6 physical cores / 12 threads; NVIDIA RTX 2060; Node 24.21.0 and pnpm 10.15.1 |
-| Profile | `botpsy-q4-native-think256` |
-| Model SHA-256 | `482db2dfdbc8ab7db3d3216fd8ef071d7381dd8547aff9933bc03312839d4d83` |
-| Core 40 | 40/40 (Spanish 20/20, English 20/20) |
-| Trajectory seed 1 | 30/30 scenarios |
+In another terminal, from the repository's `packages/eval` directory, run the same profile and seed as the Mac lab:
+
+```sh
+node --no-warnings src/mac-eval.ts botpsy-q4-native-think256
+HERMIT_SEED=1 node --no-warnings src/trajectory-eval.ts botpsy-q4-native-think256
+```
+
+Tested on Ubuntu 24.04.4 x86_64 with llama.cpp b12774 CUDA 12.8: core 40 scored 40/40 and trajectory seed 1 scored 30/30. Only the CUDA path has been tested.
 
 ## Web task families and the PDR-026 gate
 

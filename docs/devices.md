@@ -75,8 +75,9 @@ which erases Hermit's data.
 Two builds only match apart from the signature files in `META-INF/` when they happen at the same absolute path:
 absolute paths end up in the JS bundle (the QVAC worker's `file://` imports) and in native build-ids.
 `scripts/repro/check.sh` builds the APK twice from clean copies of the same commit, back to back in one pinned
-container at `/build/hermit` (the same Node 24, Temurin 17 JDK, Android SDK pieces and Gradle as the release
-workflow, each pinned by version, digest or checksum), and compares the two files apart from the `META-INF/`
+container at `/build/hermit` (the same Node 24, Android SDK pieces and Gradle as the release workflow, and
+the same Temurin 17 JDK distribution, pinned here to 17.0.21.1+2; each piece pinned by version, digest or
+checksum), and compares the two files apart from the `META-INF/`
 signature files. What that shows is narrower than full reproducibility: two builds of the same commit in the same
 container on the same machine match. It needs Docker and Python 3, and CI runs the same check
 (`.github/workflows/repro.yml`). Making the published APK itself come from that container, so a rebuild matches

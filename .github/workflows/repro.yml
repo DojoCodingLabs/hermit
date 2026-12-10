@@ -3,8 +3,7 @@ name: Reproducible APK check
 # #26: two container builds of the preview APK from clean copies, at the same absolute
 # path, compared apart from the META-INF signature files (scripts/repro/check.sh). Runs
 # when the check itself, the lockfile, app.json or a plugin changes, on demand, and weekly,
-# so a change that breaks reproducibility
-# is caught here rather than by someone rebuilding by hand.
+# so a change that breaks reproducibility is caught here rather than by rebuilding by hand.
 on:
   workflow_dispatch:
   schedule:

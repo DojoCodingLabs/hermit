@@ -42,8 +42,10 @@ test("the plugin writes the English prompts to Info.plist and both languages to 
   for (const [plistKey, copyKey] of Object.entries(PURPOSE_KEYS)) {
     assert.equal(plist[plistKey], en[copyKey], plistKey);
     assert.doesNotMatch(plist[plistKey], EXPO_DEFAULT, plistKey);
-    assert.equal(config.locales.en[plistKey], en[copyKey]);
-    assert.equal(config.locales.es[plistKey], es[copyKey]);
+    assert.equal(config.locales.en.ios[plistKey], en[copyKey]);
+    assert.equal(config.locales.es.ios[plistKey], es[copyKey]);
+    assert.equal(config.locales.en[plistKey], undefined, `${plistKey} must not leak into Android strings`);
+    assert.equal(config.locales.es[plistKey], undefined, `${plistKey} must not leak into Android strings`);
   }
 });
 

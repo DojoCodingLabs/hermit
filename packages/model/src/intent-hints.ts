@@ -229,6 +229,9 @@ export const REPLY_COMMAND_WORDS = String.raw`dile a|dile que|d[ií]gale a|dec[i
 // one is too ("my schedule for the meeting").
 const EVENT_ES = String.raw`almuerzos?|cenas?|desayunos?|citas?|reuni[oó]n(?:es)?|llamadas?|videollamadas?|juntas?|consultas?|turnos?|eventos?|entrevistas?|visitas?|clases?`;
 const AGENDA_EVENT = String.raw`(?<!(?:la|mi|tu|su|el|una|de|esta|esa|nuestra)\s)agend[aá](?:r|me|le)?\s+(?:un|una|el|la|${EVENT_ES})`;
+// #301: an appointment name can be any word, not only a listed event type ("agenda dentista el viernes").
+// Keep determiners, possessives and date words out so an agenda mention stays a read rather than an add.
+const AGENDA_TITLE = String.raw`(?<!(?:la|mi|tu|su|el|una|de|esta|esa|nuestra)\s)agend[aá](?:r|me|le)?\s+(?!(?:un|una|el|la|los|las|mi|mis|tu|tus|su|sus|nuestro|nuestra|nuestros|nuestras|de|del|en|a|al|para|por|durante|sobre|hasta|desde|sin|con|hoy|ma[nñ]ana|pasado|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|libre|disponible|ocupad[oa]|llena|vac[ií]a)(?![\p{L}\p{N}]))[\p{L}][\p{L}\p{M}'’-]*`;
 const EVENT_EN = String.raw`meetings?|calls?|appointments?|lunch|dinner|breakfast|interviews?|video\s+calls?|class(?:es)?|visits?|events?|check-?ups?`;
 const SCHEDULE_EVENT = String.raw`(?<!(?:my|the|your|our|a|this|that)\s)schedule\s+(?:(?:a|an|the|my)\s+)?(?:(?!(?:for|on|of|in|with|at|to|from)\s)[\p{L}'’-]+\s+){0,2}?(?:${EVENT_EN})`;
 
@@ -273,8 +276,9 @@ const HINTS: readonly Hint[] = [
   },
   // Reading questions first: "what's on my calendar" must not match calendar_add's "on my calendar".
   { pattern: phrase(String.raw`qu[eé] tengo|tengo algo|c[oó]mo tengo|what('?s| is) on my (calendar|schedule|agenda)|what do i have|anything on my|am i (busy|free)|estoy (libre|ocupad[oa])|qu[eé] hay en mi (agenda|calendario)`), skills: ["calendar_read"], force: true },
+  { pattern: phrase(String.raw`(?:hay|tienes?|tengo)\s+(?:(?:un|una|la|mi|tu)\s+)?agenda\s+(?:libre|disponible|ocupad[oa]|llena|vac[ií]a)|est[aá]\s+(?:(?:mi|tu|la|una?)\s+)?agenda\s+(?:libre|disponible|ocupad[oa]|llena|vac[ií]a)`), skills: ["calendar_read"], force: true },
   {
-    pattern: phrase(String.raw`ag[eé]ndame|ag[eé]ndale|${AGENDA_EVENT}|${SCHEDULE_EVENT}|(pon|ponme|poneme|anota|agrega|agregá|añade|mete|m[eé]teme|metele|m[eé]tele)(\s+\S+){0,6}\s+(en|a|al)\s+(mi\s+|el\s+)?(calendario|agenda)|en mi (calendario|agenda)|agenda(r)?\s+(un|una)\s+\S+|(to|in|on) my calendar|schedule (a|an|my)\s+\S+(\s+\S+){0,4}\s+(on|at|for|tomorrow|today)|block\s+\S+(\s+\S+)?\s+(on|for|from|tomorrow)`),
+    pattern: phrase(String.raw`ag[eé]ndame|ag[eé]ndale|${AGENDA_TITLE}|${AGENDA_EVENT}|${SCHEDULE_EVENT}|(pon|ponme|poneme|anota|agrega|agregá|añade|mete|m[eé]teme|metele|m[eé]tele)(\s+\S+){0,6}\s+(en|a|al)\s+(mi\s+|el\s+)?(calendario|agenda)|en mi (calendario|agenda)|agenda(r)?\s+(un|una)\s+\S+|(to|in|on) my calendar|schedule (a|an|my)\s+\S+(\s+\S+){0,4}\s+(on|at|for|tomorrow|today)|block\s+\S+(\s+\S+)?\s+(on|for|from|tomorrow)`),
     skills: ["calendar_add"],
     force: hasTime,
   },

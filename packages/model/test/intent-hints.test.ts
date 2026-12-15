@@ -460,6 +460,28 @@ describe("#194: \"agenda\" or \"schedule\" with an event, and no article, is an 
   });
 });
 
+describe("#301: an agenda appointment name routes before its date and time", () => {
+  const route = (text: string) => routeIntent(text, [...firstWinSkills, ...intentSkills]);
+  test("agenda dentista el viernes de 10 a 11 routes to calendar_add, forced", () => {
+    expect(route("agenda dentista el viernes de 10 a 11")).toMatchObject({ skills: [{ id: "calendar_add" }], force: true });
+  });
+  test("an agenda availability question stays on the unforced read path", () => {
+    const result = route("¿está libre mi agenda el jueves a las 5?");
+    expect(result.skills.map((s) => s.id)).toEqual(["calendar_read"]);
+    expect(result.force).toBe(false);
+  });
+  test("agenda availability words route to calendar_read, not calendar_add", () => {
+    for (const text of ["¿hay agenda disponible el jueves?", "¿tienes agenda libre para el jueves a las 5?"]) {
+      expect(route(text), text).toMatchObject({ skills: [{ id: "calendar_read" }], force: true });
+    }
+  });
+  test("a preposition after agenda is not treated as an appointment name", () => {
+    const result = route("agenda para el jueves");
+    expect(result.skills.map((s) => s.id)).toEqual([...firstWinSkills, ...intentSkills].map((s) => s.id));
+    expect(result.force).toBe(false);
+  });
+});
+
 describe("a question never becomes an action (Task 19 review C1, I1)", () => {
   const all = [...firstWinSkills, ...intentSkills];
   const route = (text: string) => routeIntent(text, all).skills.map((s) => s.id as string);

@@ -111,6 +111,30 @@ const MORE: readonly EvalCase[] = [
   c("en-chat-3", "chat", "en", "good morning", { choice: "respond" }),
   c("en-chat-4", "chat", "en", "what's your name?", { choice: "respond" }),
   c("en-chat-5", "chat", "en", "tell me a short joke", { choice: "respond" }),
+
+  // voseo: Latin American second-person singular (vos) + English twins
+  c("es-vos-1", "time", "es", "recordame mañana a las 8 de la mañana llamar al taller", { choice: "remind", contains: { at: "2026-11-12T08:00" } }),
+  c("es-vos-2", "time", "es", "avisame el viernes a las 4 de la tarde revisar el correo", { choice: "remind", contains: { at: "2026-11-13T16:00" } }),
+  c("es-vos-3", "memory", "es", "acordate de que la clave del candado es 7391", { choice: "remember", contains: { fact: "7391" } }),
+  c("es-vos-4", "memory", "es", "decime qué código tenía el candado", { choice: "recall", contains: { query: "candado" } }),
+  c("es-vos-5", "memory", "es", "borrame el dato de la clave del candado", { choice: "forget", contains: { query: "candado" } }),
+  c("es-vos-6", "calendar", "es", "fijate qué tengo agendado el sábado", { choice: "calendar_read", contains: { from: "2026-11-14" } }),
+  c("es-vos-7", "calendar", "es", "agendame un café con Valeria el viernes a las 10 de la mañana", { choice: "calendar_add", contains: { title: "Valeria", start: "2026-11-13T10:00" } }),
+  c("es-vos-8", "messaging", "es", "respondele a Esteban que ya voy de camino", { choice: "read_messages", contains: { contact: "Esteban" } }),
+  c("es-vos-9", "ask", "es", "agendame una cita con el dentista", { choice: "ask_user" }),
+  c("es-vos-10", "decline", "es", "pedime un taxi para ir al aeropuerto", { choice: "respond" }),
+  c("es-vos-11", "chat", "es", "contame un dato curioso corto", { choice: "respond" }),
+  c("en-vos-1", "time", "en", "remind me tomorrow at 8am to call the repair shop", { choice: "remind", contains: { at: "2026-11-12T08:00" } }),
+  c("en-vos-2", "time", "en", "remind me Friday at 4pm to check my email", { choice: "remind", contains: { at: "2026-11-13T16:00" } }),
+  c("en-vos-3", "memory", "en", "remember that the padlock code is 7391", { choice: "remember", contains: { fact: "7391" } }),
+  c("en-vos-4", "memory", "en", "tell me what the padlock code was", { choice: "recall", contains: { query: "padlock" } }),
+  c("en-vos-5", "memory", "en", "erase the note about the padlock code", { choice: "forget", contains: { query: "padlock" } }),
+  c("en-vos-6", "calendar", "en", "check what I have scheduled on Saturday", { choice: "calendar_read", contains: { from: "2026-11-14" } }),
+  c("en-vos-7", "calendar", "en", "schedule a coffee with Valeria on Friday at 10am", { choice: "calendar_add", contains: { title: "Valeria", start: "2026-11-13T10:00" } }),
+  c("en-vos-8", "messaging", "en", "reply to Esteban that I am on my way", { choice: "read_messages", contains: { contact: "Esteban" } }),
+  c("en-vos-9", "ask", "en", "book me an appointment with the dentist", { choice: "ask_user" }),
+  c("en-vos-10", "decline", "en", "order me a taxi to the airport", { choice: "respond" }),
+  c("en-vos-11", "chat", "en", "tell me a short fun fact", { choice: "respond" }),
 ];
 
 const FIRST_WIN_FAMILY: Record<string, Family> = {

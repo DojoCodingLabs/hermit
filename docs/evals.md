@@ -23,7 +23,7 @@ Multi-turn **trajectories** are graded differently: on the end state. Was the re
 | Set | Size | What it's for | Where |
 | :-- | :-: | :-- | :-- |
 | **Core** | 40 | The everyday tasks: remind, remember, recall, forget, the calendar and messages, plus plain chat, clarifying questions and requests nothing on the menu can do. 20 Spanish, 20 English, many phrased so the router's phrase rules don't fire, so the model's own choice gets measured. The phone bar is set on this one. | Public, [`first-win-cases.ts`](../packages/eval/src/first-win-cases.ts) |
-| **Virtual assistant** | 124 | The core 40 plus 84 more, grouped by capability family. Forty cases can't tell 53% from 70%; this set can. | Public, [`va-cases.ts`](../packages/eval/src/va-cases.ts) |
+| **Virtual assistant** | 146 | The core 40 plus 106 more, grouped by capability family. Forty cases can't tell 53% from 70%; this set can. | Public, [`va-cases.ts`](../packages/eval/src/va-cases.ts) |
 | **Dev held-out** | 90 | Written blind to the harness and its prompts, to check that gains generalize. Its failures have since been read, so it now counts as development data. | Public, [`holdout-cases.ts`](../packages/eval/src/holdout-cases.ts) |
 | **Messaging** | 50 | Reading before replying, who said what, and the near misses that belong to other skills. 25 Spanish, 25 English. | Public, [`messaging-cases.ts`](../packages/eval/src/messaging-cases.ts) |
 | **Memory and decline** | 60 | Remember, recall and forget, polite refusals, and when to ask. 30 Spanish, 30 English. | Public, [`memdec-cases.ts`](../packages/eval/src/memdec-cases.ts) |

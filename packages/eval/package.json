@@ -19,7 +19,8 @@
     "spike:connector-draft": "node --no-warnings src/connector-draft-eval.ts",
     "eval:modes": "node --no-warnings src/mode-table.ts",
     "eval:bots": "node --no-warnings src/bot-eval.ts",
-    "eval:handoffs": "node --no-warnings src/handoff-eval.ts"
+    "eval:handoffs": "node --no-warnings src/handoff-eval.ts",
+    "eval:vision": "node --no-warnings src/vision-eval.ts"
   },
   "dependencies": {
     "@hermit/core": "workspace:*",

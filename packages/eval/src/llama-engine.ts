@@ -73,3 +73,61 @@ function parseArgs(raw: string): unknown {
     return raw;
   }
 }
+
+export interface VisionReply {
+  text: string;
+  reasoning: string;
+  ms: number;
+  promptTokens?: number;
+  predictedTokens?: number;
+}
+
+/**
+ * Single-image question against llama-server (--jinja --mmproj), image before text, thinking off,
+ * greedy decoding (docs/research/visionpsy.md, #308).
+ */
+export async function llamaServerVision(
+  baseUrl: string,
+  imageBase64: string,
+  mimeType: string,
+  question: string,
+  opts: { maxTokens?: number; seed?: number } = {},
+): Promise<VisionReply> {
+  const started = Date.now();
+  const body = {
+    messages: [
+      {
+        role: "user",
+        content: [
+          { type: "image_url", image_url: { url: `data:${mimeType};base64,${imageBase64}` } },
+          { type: "text", text: question },
+        ],
+      },
+    ],
+    temperature: 0,
+    top_k: 1,
+    top_p: 1,
+    repeat_penalty: 1,
+    max_tokens: opts.maxTokens ?? 256,
+    chat_template_kwargs: { enable_thinking: false },
+    seed: opts.seed ?? Number(process.env.HERMIT_SEED ?? 7),
+  };
+  const res = await fetch(`${baseUrl}/v1/chat/completions`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`llama-server ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  const json = (await res.json()) as {
+    choices: Array<{ message: { content?: string | null; reasoning_content?: string | null } }>;
+    timings?: { prompt_n?: number; predicted_n?: number };
+  };
+  const msg = json.choices[0]?.message;
+  return {
+    text: (msg?.content ?? "").trim(),
+    reasoning: (msg?.reasoning_content ?? "").trim(),
+    ms: Date.now() - started,
+    promptTokens: json.timings?.prompt_n,
+    predictedTokens: json.timings?.predicted_n,
+  };
+}
